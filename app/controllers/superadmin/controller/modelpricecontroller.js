@@ -712,6 +712,8 @@ const getModelPriceList = async (req, res) => {
                 "modelPriceId",
                 "finishedGoodsItemId",
                 "modelName",
+                "modelPriceNo",
+                "effectiveDate",
                 "currentDate",
                 "status",
                 "created",
@@ -786,6 +788,9 @@ const getModelPriceById = async (req, res) => {
                 "modelPriceId",
                 "finishedGoodsItemId",
                 "modelName",
+                "modelPriceNo",
+                "referenceModelPriceId",
+                "effectiveDate",
                 "currentDate",
                 "totalValue",
                 "status",
@@ -920,7 +925,7 @@ const updateModelPrice = async (req, res) => {
         if (!Array.isArray(items) || items.length === 0) {
             return errorResponse(res, "Please add at least one component");
         }
-
+ 
         const existing = await selectWithJoins(
             "modelprice",
             [],
