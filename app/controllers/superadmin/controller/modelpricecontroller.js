@@ -7,6 +7,9 @@ const {
     selectWithJoins,
 } = require("../../../helper/index.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
+const { getFinancialYearById } = require("../../../helper/financialYear.js");
+// path wahi rakho jo baaki controllers me db import ke liye hai
+const db = require("../../../modelses");
 
 const plain = (r) => (r && r.toJSON ? r.toJSON() : r);
 
@@ -25,6 +28,141 @@ const hasDuplicateLine = (items) => {
     }
     return false;
 };
+
+
+
+
+// Model Price ka apna number: prefix/FY/001 (max + 1, count nahi)
+const nextModelPriceNo = async (companyId, financialYearId) => {
+    const fy = await getFinancialYearById(financialYearId, companyId);
+    if (!fy)
+        throw new Error("Invalid or inactive Financial Year for this company.");
+
+    const pref = await selectWithJoins(
+        "companyprefix",
+        [],
+        { companyId, prefixFor: "MODELPRICE", delete: 0 },
+        ["prefix"],
+    );
+    const prefix = pref.length && pref[0].prefix ? pref[0].prefix : "";
+
+    const rows = await selectWithJoins(
+        "modelprice",
+        [],
+        { companyId, financialYearId: fy.financialYearId },
+        ["modelPriceNo"],
+    );
+    let max = 0;
+    for (const r of rows || []) {
+        const m = String(plain(r).modelPriceNo || "").match(/(\d+)$/);
+        if (m) max = Math.max(max, parseInt(m[1], 10));
+    }
+
+    const seq = String(max + 1).padStart(3, "0");
+    return [prefix, fy.fyLabel, seq].filter(Boolean).join("/");
+};
+
+// ---------------------------------------------------------------------------
+// DB bootstrap: naye columns + purani rows ka backfill (server start par ek baar)
+// ---------------------------------------------------------------------------
+const toYmd = (v) => String(v || "").slice(0, 10);
+
+const backfillModelPrices = async () => {
+    const { sequelize, Sequelize } = db;
+    const rows = await sequelize.query(
+        `SELECT "modelPriceId","companyId","finishedGoodsItemId","currentDate","modelPriceNo"
+         FROM modelprice ORDER BY "modelPriceId" ASC`,
+        { type: Sequelize.QueryTypes.SELECT },
+    );
+    if (!rows.some((r) => !r.modelPriceNo)) return;
+
+    const fyCache = new Map();
+    const itemCache = new Map();
+    const lastByFg = new Map(); // purani rows ek chain me (latest hi dropdown me)
+
+    for (const r of rows) {
+        const fgKey = `${r.companyId}|${r.finishedGoodsItemId}`;
+        if (r.modelPriceNo) {
+            lastByFg.set(fgKey, r.modelPriceId);
+            continue;
+        }
+
+        if (!fyCache.has(r.companyId)) {
+            const fys = await selectWithJoins(
+                "financialyear",
+                [],
+                { companyId: r.companyId, delete: 0 },
+                ["financialYearId", "startDate", "endDate"],
+            );
+            fyCache.set(r.companyId, (fys || []).map(plain));
+        }
+        const fys = fyCache.get(r.companyId);
+        const d = toYmd(r.currentDate);
+        const fy =
+            fys.find((f) => toYmd(f.startDate) <= d && d <= toYmd(f.endDate)) ||
+            [...fys].sort((a, b) =>
+                toYmd(b.startDate).localeCompare(toYmd(a.startDate)),
+            )[0];
+        if (!fy) {
+            console.warn(`modelprice backfill: no FY for company ${r.companyId}`);
+            continue;
+        }
+
+        if (!itemCache.has(r.companyId)) {
+            itemCache.set(r.companyId, await getItemMasterMap(r.companyId));
+        }
+        const itemName =
+            (itemCache.get(r.companyId).get(Number(r.finishedGoodsItemId)) || {})
+                .itemName || null;
+
+        const billNo = await nextModelPriceNo(r.companyId, fy.financialYearId);
+
+        await sequelize.query(
+            `UPDATE modelprice SET
+               "modelPriceNo" = :no,
+               "financialYearId" = :fy,
+               "referenceModelPriceId" = :ref,
+               "effectiveDate" = COALESCE("effectiveDate","currentDate"),
+               "modelName" = COALESCE(NULLIF("modelName",''), :name)
+             WHERE "modelPriceId" = :id`,
+            {
+                replacements: {
+                    no: billNo,
+                    fy: fy.financialYearId,
+                    ref: lastByFg.get(fgKey) || null,
+                    name: itemName,
+                    id: r.modelPriceId,
+                },
+            },
+        );
+        lastByFg.set(fgKey, r.modelPriceId);
+    }
+};
+
+let modelPriceReady = null;
+const ensureModelPriceReady = () => {
+    if (!modelPriceReady) {
+        modelPriceReady = (async () => {
+            await db.sequelize.query(
+                `ALTER TABLE modelprice
+                   ADD COLUMN IF NOT EXISTS "modelPriceNo" VARCHAR(50),
+                   ADD COLUMN IF NOT EXISTS "financialYearId" INTEGER,
+                   ADD COLUMN IF NOT EXISTS "referenceModelPriceId" INTEGER,
+                   ADD COLUMN IF NOT EXISTS "effectiveDate" DATE`,
+            );
+            await backfillModelPrices();
+        })().catch((e) => {
+            modelPriceReady = null;
+            console.error("modelprice bootstrap failed:", e.message);
+            throw e;
+        });
+    }
+    return modelPriceReady;
+};
+
+
+
+
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -549,6 +687,7 @@ const createModelPrice = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
 
         const {
             financialYearId,
@@ -628,30 +767,24 @@ const createModelPrice = async (req, res) => {
                 { companyId, finishedGoodsItemId, delete: 0 },
                 ["modelPriceId"],
             )) || [];
-        const isSecond = existingForFg.length > 0;
+        const hasPrevious = existingForFg.length > 0;
         const cleanName = String(modelName || "").trim();
 
-        if (isSecond) {
+        if (!cleanName)
+            return errorResponse(res, "Model Price Name is required.");
+        if (!effectiveDate)
+            return errorResponse(res, "Effective Date is required.");
+        if (String(effectiveDate).slice(0, 10) < todayLocal())
+            return errorResponse(res, "Effective Date cannot be a past date.");
+        if (hasPrevious) {
             const refOk = existingForFg.some(
                 (r) => Number(r.modelPriceId) === Number(referenceModelPriceId),
             );
             if (!refOk)
                 return errorResponse(res, "Please select a valid Reference.");
-            if (!cleanName)
-                return errorResponse(res, "Model Price Name is required.");
-            if (!effectiveDate)
-                return errorResponse(res, "Effective Date is required.");
-            if (String(effectiveDate).slice(0, 10) < todayLocal())
-                return errorResponse(res, "Effective Date cannot be a past date.");
         }
 
-        const { billNo } = await generateVoucherNo({
-            companyId,
-            financialYearId,
-            tableName: "modelprice",
-            idColumn: "modelPriceId",
-            prefixFor: "MODELPRICE",
-        });
+        const billNo = await nextModelPriceNo(companyId, financialYearId);
         const totalValue = items.reduce((sum, row) => {
             const v = parseFloat(row.value);
             return sum + (Number.isNaN(v) ? 0 : v);
@@ -662,9 +795,10 @@ const createModelPrice = async (req, res) => {
             financialYearId,
             modelPriceNo: billNo,
             finishedGoodsItemId,
-            modelName: isSecond ? cleanName : null,
-            referenceModelPriceId: isSecond ? Number(referenceModelPriceId) : null,
-            effectiveDate: isSecond ? String(effectiveDate).slice(0, 10) : null,
+            modelName: cleanName,
+            referenceModelPriceId: hasPrevious ? Number(referenceModelPriceId) : null,
+            effectiveDate: String(effectiveDate).slice(0, 10),
+
             currentDate: currentDate || new Date(),
             totalValue: Number(totalValue.toFixed(2)),
             status: status || "active",
@@ -703,6 +837,7 @@ const getModelPriceList = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
 
         const headers = await selectWithJoins(
             "modelprice",
@@ -715,6 +850,7 @@ const getModelPriceList = async (req, res) => {
                 "modelPriceNo",
                 "effectiveDate",
                 "currentDate",
+                "totalValue",
                 "status",
                 "created",
             ],
@@ -777,6 +913,7 @@ const getModelPriceById = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
 
         const { id } = req.params;
 
@@ -908,6 +1045,7 @@ const updateModelPrice = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
 
         const {
             modelPriceId,
@@ -925,7 +1063,7 @@ const updateModelPrice = async (req, res) => {
         if (!Array.isArray(items) || items.length === 0) {
             return errorResponse(res, "Please add at least one component");
         }
- 
+
         const existing = await selectWithJoins(
             "modelprice",
             [],
@@ -954,22 +1092,19 @@ const updateModelPrice = async (req, res) => {
             );
         }
         const old = plain(existing[0]);
-        const isSecond = !!old.referenceModelPriceId;
         const cleanName = String(modelName || "").trim();
 
         if (hasDuplicateLine(items))
             return errorResponse(res, "Duplicate rows: same item, type and group.");
 
-        if (isSecond) {
-            if (!cleanName)
-                return errorResponse(res, "Model Price Name is required.");
-            if (!effectiveDate)
-                return errorResponse(res, "Effective Date is required.");
-            const newEff = String(effectiveDate).slice(0, 10);
-            const oldEff = old.effectiveDate ? String(old.effectiveDate).slice(0, 10) : null;
-            if (newEff !== oldEff && newEff < todayLocal())
-                return errorResponse(res, "Effective Date cannot be a past date.");
-        }
+        if (!cleanName)
+            return errorResponse(res, "Model Price Name is required.");
+        if (!effectiveDate)
+            return errorResponse(res, "Effective Date is required.");
+        const newEff = String(effectiveDate).slice(0, 10);
+        const oldEff = old.effectiveDate ? String(old.effectiveDate).slice(0, 10) : null;
+        if (newEff !== oldEff && newEff < todayLocal())
+            return errorResponse(res, "Effective Date cannot be a past date.");
 
         const cmMap = await getCreateMasterMap(companyId);
         const errors = [];
@@ -1007,8 +1142,8 @@ const updateModelPrice = async (req, res) => {
             "modelprice",
             {
                 finishedGoodsItemId,
-                modelName: isSecond ? cleanName : old.modelName,
-                effectiveDate: isSecond ? String(effectiveDate).slice(0, 10) : null,
+                modelName: cleanName,
+                effectiveDate: newEff,
                 currentDate: currentDate || null,
                 totalValue: Number(totalValue.toFixed(2)),
                 status: status || "active",
@@ -1088,18 +1223,13 @@ const getNextModelPriceNo = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
         const { financialYearId } = req.query;
         if (!financialYearId)
             return errorResponse(res, "Financial Year not found in session.");
 
-        const { billNo } = await generateVoucherNo({
-            companyId,
-            financialYearId,
-            tableName: "modelprice",
-            idColumn: "modelPriceId",
-            prefixFor: "MODELPRICE",
-        });
-        return successResponse(res, { modelPriceNo: billNo }, "Number generated");
+        const modelPriceNo = await nextModelPriceNo(companyId, financialYearId);
+        return successResponse(res, { modelPriceNo }, "Number generated");
     } catch (error) {
         return errorResponse(res, error.message || "Something Went Wrong", error);
     }
@@ -1110,6 +1240,7 @@ const getReferenceOptions = async (req, res) => {
         const companyId = req.companyId;
         if (!companyId)
             return requiredmessage(res, "Unauthorized. Please login again.");
+        await ensureModelPriceReady();
         const finishedGoodsItemId = Number(req.query.finishedGoodsItemId) || null;
         if (!finishedGoodsItemId)
             return successResponse(res, [], "Select Finished Goods first");
@@ -1146,4 +1277,5 @@ module.exports = {
     getModelPriceById,
     updateModelPrice,
     deleteModelPrice,
+    ensureModelPriceReady,
 };

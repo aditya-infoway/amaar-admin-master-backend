@@ -101,7 +101,7 @@ const syncDefaultItemCategories = async (companyId) => {
 
 
 // ---- Default Item Groups (auto-created on company creation) ----
-const GROUP_MASTER_LIST = ["Tipper", "Trailer"];
+const GROUP_MASTER_LIST = ["Tipper", "Trailer", "Side Wall"];
 const DEFAULT_GROUP_CATEGORY = "Finished Goods";
 
 const syncDefaultItemGroups = async (companyId) => {

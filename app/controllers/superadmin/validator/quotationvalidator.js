@@ -31,14 +31,13 @@ const validateQuotation = Joi.object().keys({
   remark: Joi.any().optional(),
 
 
- 
+
 
   // ==========================================================
   // VEHICLE TYPE
   // ==========================================================
-
-  vehicleType: Joi.string().valid("tipper", "trailer").required().messages({
-    "any.only": "Vehicle type must be either tipper or trailer",
+  vehicleType: Joi.string().valid("tipper", "trailer", "sidewall").required().messages({
+    "any.only": "Vehicle type must be tipper, trailer or sidewall",
     "string.empty": "Vehicle type is required",
   }),
 
@@ -62,9 +61,14 @@ const validateQuotation = Joi.object().keys({
     "any.required": "Please select body details",
   }),
 
-  hydraulic: Joi.number().required().messages({
-    "number.base": "Please select hydraulic kit",
-    "any.required": "Please select hydraulic kit",
+
+  hydraulic: Joi.when("vehicleType", {
+    is: "sidewall",
+    then: Joi.number().allow(null, ""),
+    otherwise: Joi.number().required().messages({
+      "number.base": "Please select hydraulic kit",
+      "any.required": "Please select hydraulic kit",
+    }),
   }),
 
   kingPin: Joi.number().required().messages({

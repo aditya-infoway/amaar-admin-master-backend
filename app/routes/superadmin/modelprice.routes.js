@@ -18,6 +18,8 @@ const validate = (schema) => (req, res, next) => {
 module.exports = (app) => {
     routes.use(superAdminAuth);
 
+    modelPrice.ensureModelPriceReady().catch(() => { });
+
     // ---------------------------------------------------------
     // DROPDOWN / HELPER ENDPOINTS  (must be before /:id)
     // ---------------------------------------------------------

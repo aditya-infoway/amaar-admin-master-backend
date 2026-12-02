@@ -53,10 +53,8 @@ const round2 = (value) => Number(Number(value || 0).toFixed(2));
 // TIPPER / TRAILER = Model Price lines ke group se
 // ============================================================
 
-const VEHICLE_GROUP_NAME = { tipper: "Tipper", trailer: "Trailer" };
-
-
-
+const VEHICLE_GROUP_NAME = { tipper: "Tipper", trailer: "Trailer", sidewall: "Side Wall" };
+const VEHICLE_TYPES = Object.keys(VEHICLE_GROUP_NAME);
 
 const todayLocal = () => {
   const d = new Date();
@@ -212,8 +210,6 @@ const getVehicleModelById = async (companyId, vehicleType, modelPriceId) => {
 };
 
 
-
-
 // Lead details are never copied into the quotation. Always read them live from the lead.
 const getLeadMap = async (leadIds, companyId) => {
   const ids = [
@@ -255,17 +251,21 @@ const leadFieldsForQuotation = (lead) => ({
 // VALIDATE CREATE MASTER SELECTIONS + GET PRICES
 // ============================================================
 
-// Fields not required when vehicleType = "tipper" (hidden on the frontend for Tipper)
-const TIPPER_OPTIONAL_FIELDS = [
-  "axle",
-  "suspension",
-  "tyre",
-  "rim",
-  "landingLeg",
-  "brakeSystem",
-  "electricalTapes",
-  "spareWheelCarrier",
-];
+// Fields hidden (and therefore not required / not priced) per vehicle type
+const OPTIONAL_FIELDS_BY_TYPE = {
+  tipper: [
+    "axle",
+    "suspension",
+    "tyre",
+    "rim",
+    "landingLeg",
+    "brakeSystem",
+    "electricalTapes",
+    "spareWheelCarrier",
+  ],
+  trailer: [],
+  sidewall: ["hydraulic"],
+};
 
 const getQuotationMasterPrices = async ({
   companyId,
@@ -276,15 +276,15 @@ const getQuotationMasterPrices = async ({
   let basicCost = 0;
 
   for (const [field, type] of Object.entries(MASTER_TYPES)) {
-    // These fields are optional for Tipper
-    if (vehicleType === "tipper" && TIPPER_OPTIONAL_FIELDS.includes(field)) {
+    // Fields hidden for this vehicle type
+    if ((OPTIONAL_FIELDS_BY_TYPE[vehicleType] || []).includes(field)) {
       result[field] = null;
       continue;
     }
 
     // Tipper / Trailer: Create Master nahi, Model Price se aata hai
     if (field === "trailer") {
-      const label = vehicleType === "tipper" ? "Tipper" : "Trailer";
+      const label = VEHICLE_GROUP_NAME[vehicleType] || "Trailer";
       const modelPriceId = normalizeId(selections.trailer);
 
       if (!modelPriceId) {
@@ -466,8 +466,8 @@ const getQuotationVehicleModels = async (req, res) => {
 
     const vehicleType = String(req.query.vehicleType || "").toLowerCase();
 
-    if (!["tipper", "trailer"].includes(vehicleType)) {
-      return errorResponse(res, "Vehicle type must be tipper or trailer.");
+    if (!VEHICLE_TYPES.includes(vehicleType)) {
+      return errorResponse(res, "Vehicle type must be tipper, trailer or sidewall.");
     }
 
     const options = await getVehicleModelOptions(companyId, vehicleType);
@@ -587,7 +587,7 @@ const createQuotation = async (req, res) => {
       spareWheelCarrier: "Spare Wheel Carrier",
     };
 
-    if (vehicleType === "trailer") {
+    if (vehicleType === "trailer" || vehicleType === "sidewall") {
       const fieldValues = {
         axle,
         suspension,
@@ -1165,7 +1165,7 @@ const updateQuotation = async (req, res) => {
       spareWheelCarrier: "Spare Wheel Carrier",
     };
 
-    if (vehicleType === "trailer") {
+    if (vehicleType === "trailer" || vehicleType === "sidewall") {
       const fieldValues = {
         axle,
         suspension,
@@ -1202,10 +1202,10 @@ const updateQuotation = async (req, res) => {
       return errorResponse(res, "Selected lead was not found.");
     }
 
-    if (!["tipper", "trailer"].includes(vehicleType)) {
+    if (!VEHICLE_TYPES.includes(vehicleType)) {
       return errorResponse(
         res,
-        "Vehicle type must be either tipper or trailer.",
+        "Vehicle type must be tipper, trailer or sidewall.",
       );
     }
 
