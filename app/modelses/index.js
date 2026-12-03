@@ -92,6 +92,7 @@ db.itemreturn = require("./itemreturn.js")(sequelize, Sequelize);
 db.subgroup = require("./subgroup.js")(sequelize, Sequelize);
 db.modelprice = require("./modelprice.js")(sequelize);
 db.modelpriceitem = require("./modelpriceitem.js")(sequelize);
+db.uom = require("./uom.js")(sequelize, Sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

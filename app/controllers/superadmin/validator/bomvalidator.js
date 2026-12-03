@@ -117,10 +117,19 @@ const bulkImportBom = Joi.object().keys({
           }),
       }).unknown(true),
     )
-    .min(1)
-    .required()
-    .messages({
-      "array.min": "No BOM data found in the file",
-    }),
+    .min(0) // 👈 0 allowed: sirf invalidRows wali file bhi error Excel de sake
+    .default([]),
+
+  // 👇 NEW
+  invalidRows: Joi.array()
+    .items(
+      Joi.object({
+        excelRow: Joi.number().allow(null),
+        parentCode: Joi.string().allow("", null),
+        childCode: Joi.string().allow("", null),
+        missing: Joi.string().valid("parent", "child", "both"),
+      }),
+    )
+    .default([]),
 });
 module.exports = { createBom, updateBom, deleteBom,bulkImportBom  };

@@ -50,4 +50,5 @@ module.exports = (app) => {
     require("./subprocess.routes")(app);
     require("./subgroup.routes")(app);
     require("./modelprice.routes")(app);
+    require("./uom.routes")(app);
 };

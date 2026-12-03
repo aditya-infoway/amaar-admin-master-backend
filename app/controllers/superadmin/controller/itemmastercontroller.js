@@ -309,7 +309,7 @@ const createItemMaster = async (req, res) => {
 
     const {
       itemCode, itemName, shortName, hsnCode, itemLocation,
-      itemCategoryId, groupId, subGroupId, unit, taxSlab, // 👈 subGroupId add
+      itemCategoryId, groupId, subGroupId, unitId, taxSlab, // unit ki jagah unitId
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
@@ -353,7 +353,7 @@ const createItemMaster = async (req, res) => {
       return errorResponse(res, "Selected group is invalid.");
     }
 
-    // 👇 sub group (agar select kiya ho) company ka ho aur isi group ke under ho
+    // sub group (agar select kiya ho) company ka ho aur isi group ke under ho
     if (subGroupId) {
       const subValid = await selectWithJoins(
         "subgroup", [], { subGroupId, groupId, companyId, delete: 0 }, ["subGroupId"]
@@ -362,6 +362,15 @@ const createItemMaster = async (req, res) => {
         return errorResponse(res, "Selected sub group is invalid.");
       }
     }
+
+    // unit (UOM) company ka ho, aur uska naam `unit` column ke liye nikalo
+    const uomRows = await selectWithJoins(
+      "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+    );
+    if (uomRows.length === 0) {
+      return errorResponse(res, "Selected unit is invalid.");
+    }
+    const unitName = uomRows[0].uomName;
 
     // ---- Barcode = Item Code ----
     const finalBarcode = finalItemCode;
@@ -381,8 +390,9 @@ const createItemMaster = async (req, res) => {
       itemLocation: itemLocation || "",
       itemCategoryId,
       groupId,
-      subGroupId: subGroupId || null, // 👈 add
-      unit,
+      subGroupId: subGroupId || null,
+      unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
+      unitId,         // UOM master ki id
       taxSlab,
       openingStock,
       stockValue,
@@ -714,12 +724,12 @@ const updateItemMaster = async (req, res) => {
 
     const {
       itemId, itemCode, itemName, shortName, hsnCode, itemLocation,
-      itemCategoryId, groupId, subGroupId, unit, taxSlab,
+      itemCategoryId, groupId, subGroupId, unitId, taxSlab, // unit ki jagah unitId
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
-      // barcodeType, barcode,   // 👈 barcode temporarily disabled
+      // barcodeType, barcode,   // barcode temporarily disabled
       status,
     } = req.body;
 
@@ -752,36 +762,27 @@ const updateItemMaster = async (req, res) => {
       return errorResponse(res, "Selected group is invalid.");
     }
 
+    // sub group (agar select kiya ho) company ka ho aur isi group ke under ho
+    if (subGroupId) {
+      const subValid = await selectWithJoins(
+        "subgroup", [], { subGroupId, groupId, companyId, delete: 0 }, ["subGroupId"]
+      );
+      if (subValid.length === 0) {
+        return errorResponse(res, "Selected sub group is invalid.");
+      }
+    }
+
+    // unit (UOM) company ka ho, aur uska naam `unit` column ke liye nikalo
+    const uomRows = await selectWithJoins(
+      "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+    );
+    if (uomRows.length === 0) {
+      return errorResponse(res, "Selected unit is invalid.");
+    }
+    const unitName = uomRows[0].uomName;
+
     // ---- Barcode (temporarily disabled) ----
-    // let finalBarcode = "";
-    // if (barcodeType === "generate") {
-    //   if (existing[0].barcodeType === "generate" && existing[0].barcode) {
-    //     finalBarcode = existing[0].barcode;
-    //   } else {
-    //     let attempts = 0;
-    //     do {
-    //       finalBarcode = await generateBarcodeForCompany(companyId);
-    //       const clash = await selectWithJoins(
-    //         "itemmaster", [], { barcode: finalBarcode, companyId, delete: 0 }, ["itemId"]
-    //       );
-    //       const clashOther = clash.some((row) => String(row.itemId) !== String(itemId));
-    //       if (!clashOther) break;
-    //       attempts++;
-    //     } while (attempts < 5);
-    //   }
-    // } else {
-    //   finalBarcode = (barcode || "").trim();
-    // }
-    //
-    // if (finalBarcode) {
-    //   const barcodeExists = await selectWithJoins(
-    //     "itemmaster", [], { barcode: finalBarcode, companyId, delete: 0 }, ["itemId"]
-    //   );
-    //   const clashOther = barcodeExists.some((row) => String(row.itemId) !== String(itemId));
-    //   if (clashOther) {
-    //     return errorResponse(res, "This barcode is already in use. Please choose a different one.");
-    //   }
-    // }
+    // (purana commented barcode block yahan jaisa tha waisa hi rakh sakte ho)
 
     await updateModelHelper(
       "itemmaster",
@@ -793,8 +794,9 @@ const updateItemMaster = async (req, res) => {
         itemLocation: itemLocation || "",
         itemCategoryId,
         groupId,
-        subGroupId,
-        unit,
+        subGroupId: subGroupId || null,
+        unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
+        unitId,         // UOM master ki id
         taxSlab,
         openingStock,
         stockValue,
@@ -809,7 +811,7 @@ const updateItemMaster = async (req, res) => {
         // actualPurchasePrice,
         // salesPrice,
         // mrp,
-        // barcodeType,                       // 👈 comment: purana barcode safe rahega
+        // barcodeType,
         // barcode: finalBarcode || null,
         status: status || "active",
         updated: new Date(),

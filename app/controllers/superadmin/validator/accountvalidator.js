@@ -1,5 +1,6 @@
 const Joi = require("joi");
 
+/* ───────── Reusable rules ───────── */
 const emailRule = Joi.string().trim().email({ tlds: { allow: false } }).allow("", null).messages({
   "string.email": "Please enter a valid email address",
 });
@@ -24,6 +25,10 @@ const phoneRule = Joi.string().trim()
   .allow("", null)
   .messages({ "string.pattern.base": "Please enter a valid phone number" });
 
+const ifscRule = Joi.string().trim().uppercase()
+  .pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+  .allow("", null)
+  .messages({ "string.pattern.base": "Please enter a valid IFSC code" });
 const mobileRule = Joi.string().trim()
   .pattern(/^[6-9][0-9]{9}$/)
   .required()
@@ -32,15 +37,30 @@ const mobileRule = Joi.string().trim()
     "string.pattern.base": "Please enter a valid 10-digit mobile number",
     "any.required": "Mobile number is required",
   });
-
-const ifscRule = Joi.string().trim().uppercase()
-  .pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/)
-  .allow("", null)
-  .messages({ "string.pattern.base": "Please enter a valid IFSC code" });
+/**
+ * Normal form  -> field required (msg ke saath)
+ * quickCreate  -> field optional (empty / null allowed)
+ *
+ * build: extra rules (pattern etc.) dono cases me apply hote hain
+ */
+const requiredUnlessQuick = (msg, build = (s) => s) =>
+  Joi.when("quickCreate", {
+    is: true,
+    then: build(Joi.string().trim()).allow("", null).optional(),
+    otherwise: build(Joi.string().trim()).required().messages({
+      "string.empty": msg,
+      "any.required": msg,
+      "string.base": msg,
+    }),
+  });
 
 const baseSchema = {
+  // Sales Register ke Create Account drawer se true aata hai
+  quickCreate: Joi.boolean().default(false),
+
   accountName: Joi.string().trim().required().messages({
     "string.empty": "Account Name is required",
+    "any.required": "Account Name is required",
   }),
   printName: Joi.string().trim().allow("", null),
   groupId: Joi.number().required().messages({
@@ -51,32 +71,28 @@ const baseSchema = {
   drOrCr: Joi.string().valid("DR", "CR").required().messages({
     "any.only": "Dr./Cr. must be either DR or CR",
     "string.empty": "Dr./Cr. is required",
+    "any.required": "Dr./Cr. is required",
   }),
   openingBalance: Joi.number().allow(null).default(0),
 
-  // countryId / stateId / stateCode HATA DIYE — sirf naam store hota hai
-  countryName: Joi.string().trim().required().messages({
-    "string.empty": "Country is required",
-  }),
-  stateName: Joi.string().trim().required().messages({
-    "string.empty": "State is required",
-  }),
+  // sirf naam store hota hai
+  countryName: requiredUnlessQuick("Country is required"),
+  stateName: requiredUnlessQuick("State is required"),
   stateCode: Joi.string().trim().allow("", null),
 
-  districtName: Joi.string().trim().required().messages({ "string.empty": "District is required" }),
-  talukaName: Joi.string().trim().required().messages({ "string.empty": "Taluka is required" }),
-  cityName: Joi.string().trim().required().messages({ "string.empty": "City is required" }),
+  districtName: requiredUnlessQuick("District is required"),
+  talukaName: Joi.string().trim().allow("", null),
+  cityName: requiredUnlessQuick("City is required"),
 
-  area: Joi.string().trim().required().messages({ "string.empty": "Area is required" }),
-  addressLine1: Joi.string().trim().required().messages({ "string.empty": "Address Line 1 is required" }),
+  area: requiredUnlessQuick("Area is required"),
+  addressLine1: requiredUnlessQuick("Address Line 1 is required"),
   addressLine2: Joi.string().trim().allow("", null),
-  pincode: Joi.string().trim().pattern(/^[0-9]{6}$/).required().messages({
-    "string.empty": "Pincode is required",
-    "string.pattern.base": "Pincode must be 6 digits",
-  }),
+  pincode: requiredUnlessQuick("Pincode is required", (s) =>
+    s.pattern(/^[0-9]{6}$/).messages({ "string.pattern.base": "Pincode must be 6 digits" })
+  ),
 
   phoneNo: phoneRule,
-  mobileNo: mobileRule,
+mobileNo: mobileRule,
   email: emailRule,
   contactPersonName: Joi.string().trim().allow("", null),
 
@@ -84,16 +100,12 @@ const baseSchema = {
     .trim()
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
     .allow("", null)
-    .messages({
-      "string.pattern.base": "Birthday must be in YYYY-MM-DD format",
-    }),
+    .messages({ "string.pattern.base": "Birthday must be in YYYY-MM-DD format" }),
   anniversary: Joi.string()
     .trim()
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
     .allow("", null)
-    .messages({
-      "string.pattern.base": "Anniversary must be in YYYY-MM-DD format",
-    }),
+    .messages({ "string.pattern.base": "Anniversary must be in YYYY-MM-DD format" }),
 
   bankAccountNo: Joi.string().trim().allow("", null),
   bankName: Joi.string().trim().allow("", null),
@@ -107,6 +119,7 @@ const baseSchema = {
   status: Joi.string().valid("active", "inactive").default("active"),
   financialYearId: Joi.number().required().messages({
     "any.required": "Financial year is required",
+    "number.base": "Financial year is required",
   }),
 };
 

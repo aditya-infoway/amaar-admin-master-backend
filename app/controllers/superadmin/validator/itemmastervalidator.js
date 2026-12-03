@@ -29,8 +29,10 @@ const baseSchema = {
     "number.base": "Group is required",
   }),
   subGroupId: Joi.number().allow(null, ""),
-  unit: Joi.string().trim().required().messages({
-    "string.empty": "Unit is required",
+  unit: Joi.string().trim().allow("", null),
+  unitId: Joi.number().required().messages({
+    "any.required": "Unit is required",
+    "number.base": "Unit is required",
   }),
   taxSlab: Joi.string().trim().required().messages({
     "string.empty": "Tax Slab is required",

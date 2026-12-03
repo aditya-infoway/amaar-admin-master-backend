@@ -27,6 +27,93 @@ const normalizeDateOnly = (value) => {
 
 
 // ---------------- CREATE ----------------
+// const createAccount = async (req, res) => {
+//   try {
+//     const companyId = req.companyId;
+//     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+//     const {
+//       accountName, printName, groupId, openingBalance, drOrCr,
+//       countryName, stateName,
+//       districtName, talukaName, cityName, area,
+//       addressLine1, addressLine2, pincode, phoneNo, mobileNo,
+//       email, contactPersonName, birthdayOn, anniversary,
+//       bankAccountNo, bankName, ifscCode, branchName,
+//       gstNo, panCard, aadharCardNo, status, financialYearId,
+//     } = req.body;
+
+
+//     // mobile number companyId ke andar unique - ek hi baar allow
+//     const mobileExists = await selectWithJoins(
+//       "account",
+//       [],
+//       { mobileNo: mobileNo.trim(), companyId, delete: 0 },
+//       ["id"]
+//     );
+
+//     if (mobileExists.length > 0) {
+//       return errorResponse(res, "This mobile number is already registered for another account.");
+//     }
+
+//     // Aadhar / PAN / GST images — multer se req.files me aayenge (uploadKycImages middleware)
+//     const aadharImage = req.files?.aadharImage?.[0]
+//       ? `/uploads/account-kyc/${req.files.aadharImage[0].filename}`
+//       : "";
+//     const panImage = req.files?.panImage?.[0]
+//       ? `/uploads/account-kyc/${req.files.panImage[0].filename}`
+//       : "";
+//     const gstImage = req.files?.gstImage?.[0]
+//       ? `/uploads/account-kyc/${req.files.gstImage[0].filename}`
+//       : "";
+
+//     const payload = {
+//       companyId,
+//       accountName: accountName.trim(),
+//       printName: (printName || accountName).trim(),
+//       groupId,
+//       openingBalance: openingBalance || 0,
+//       drOrCr: drOrCr || "DR",
+//       currentBalance: openingBalance || 0,
+//       currentDrOrCr: drOrCr || "DR",
+//       countryName, stateName,
+//       districtName, talukaName, cityName, area,
+//       addressLine1, addressLine2: addressLine2 || "",
+//       pincode, phoneNo: phoneNo || "", mobileNo: mobileNo.trim(),
+//       email: email || "", contactPersonName: contactPersonName || "",
+//       birthdayOn: normalizeDateOnly(birthdayOn),
+//       anniversary: normalizeDateOnly(anniversary),
+//       bankAccountNo: bankAccountNo || "", bankName: bankName || "",
+//       ifscCode: ifscCode || "", branchName: branchName || "",
+//       gstNo: gstNo || "", panCard: panCard || "", aadharCardNo: aadharCardNo || "",
+//       aadharImage, panImage, gstImage,
+//       status: status || "active",
+//       delete: 0,
+//     };
+
+//     const account = await saveModel("account", payload);
+
+//     if (financialYearId) {
+//       await AccountOpeningBalance.create({
+//         companyId,
+//         financialYearId,
+//         accountId: account.id,
+//         openingBalance: openingBalance || 0,
+//         drOrCr: drOrCr || "DR",
+//         createdBy: companyId,
+//         createdType: "Super Admin",
+//       });
+//     }
+
+//     return successResponse(res, account, "Account created successfully");
+//   } catch (error) {
+//     if (error?.name === "SequelizeUniqueConstraintError") {
+//       return errorResponse(res, "This mobile number is already registered for another account.");
+//     }
+//     return errorResponse(res, "Something Went Wrong", error);
+//   }
+// };
+
+// ---------------- CREATE ----------------
 const createAccount = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -34,20 +121,22 @@ const createAccount = async (req, res) => {
 
     const {
       accountName, printName, groupId, openingBalance, drOrCr,
-      countryName, stateName,
+      countryName, stateName, stateCode,
       districtName, talukaName, cityName, area,
       addressLine1, addressLine2, pincode, phoneNo, mobileNo,
       email, contactPersonName, birthdayOn, anniversary,
       bankAccountNo, bankName, ifscCode, branchName,
       gstNo, panCard, aadharCardNo, status, financialYearId,
+      // quickCreate: Sales Register drawer se aata hai, DB me save nahi hota
     } = req.body;
 
+    const mobile = String(mobileNo || "").trim();
 
     // mobile number companyId ke andar unique - ek hi baar allow
     const mobileExists = await selectWithJoins(
       "account",
       [],
-      { mobileNo: mobileNo.trim(), companyId, delete: 0 },
+      { mobileNo: mobile, companyId, delete: 0 },
       ["id"]
     );
 
@@ -75,16 +164,33 @@ const createAccount = async (req, res) => {
       drOrCr: drOrCr || "DR",
       currentBalance: openingBalance || 0,
       currentDrOrCr: drOrCr || "DR",
-      countryName, stateName,
-      districtName, talukaName, cityName, area,
-      addressLine1, addressLine2: addressLine2 || "",
-      pincode, phoneNo: phoneNo || "", mobileNo: mobileNo.trim(),
-      email: email || "", contactPersonName: contactPersonName || "",
+
+      // model me allowNull:false wale fields -> quick create me "" default
+      countryName: countryName || "",
+      stateName: stateName || "",
+      addressLine1: addressLine1 || "",
+      pincode: pincode || "",
+
+      // allowNull:true wale fields
+      districtName: districtName || "",
+      talukaName: talukaName || "",
+      cityName: cityName || "",
+      area: area || "",
+      addressLine2: addressLine2 || "",
+
+      phoneNo: phoneNo || "",
+      mobileNo: mobile,
+      email: email || "",
+      contactPersonName: contactPersonName || "",
       birthdayOn: normalizeDateOnly(birthdayOn),
       anniversary: normalizeDateOnly(anniversary),
-      bankAccountNo: bankAccountNo || "", bankName: bankName || "",
-      ifscCode: ifscCode || "", branchName: branchName || "",
-      gstNo: gstNo || "", panCard: panCard || "", aadharCardNo: aadharCardNo || "",
+      bankAccountNo: bankAccountNo || "",
+      bankName: bankName || "",
+      ifscCode: ifscCode || "",
+      branchName: branchName || "",
+      gstNo: gstNo || "",
+      panCard: panCard || "",
+      aadharCardNo: aadharCardNo || "",
       aadharImage, panImage, gstImage,
       status: status || "active",
       delete: 0,
