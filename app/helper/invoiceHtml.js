@@ -47,7 +47,7 @@ const fmtDate = (d) => {
   return `${String(x.getDate()).padStart(2, "0")}/${String(x.getMonth() + 1).padStart(2, "0")}/${x.getFullYear()}`;
 };
 
-function buildInvoiceHtml({ company = {}, party = {}, sale = {}, items = [], isSameState, qr = "" }) {
+function buildInvoiceHtml({ company = {}, party = {}, sale = {}, items = [], isSameState, qr = "", shippingAddress = "" }) {
   const itemRows = items
     .map(
       (i) => `
@@ -105,7 +105,18 @@ function buildInvoiceHtml({ company = {}, party = {}, sale = {}, items = [], isS
       ${line("GSTIN:", party.gstNo)}
       ${line("PAN:", party.panNo)}
     </td>`;
+  const isManualShip = sale.shippingAddressType === "manual";
 
+  const shipBlock = `
+    <td class="half">
+      <b>Shipped to:</b><br/>
+      <span class="muted">(Place of Delivery)</span><br/>
+      <b>${esc(party.accountName)}</b><br/>
+      ${shippingAddress ? esc(shippingAddress) + "<br/>" : ""}
+      ${isManualShip ? "" : line("State:", party.stateName)}
+      ${isManualShip ? "" : line("GSTIN:", party.gstNo)}
+      ${isManualShip ? "" : line("PAN:", party.panNo)}
+    </td>`;
   // company.logo = data URI (base64), controller se aata hai
   const logoHtml = company.logo
     ? `<img src="${company.logo}" alt="logo"/>`
@@ -167,7 +178,7 @@ function buildInvoiceHtml({ company = {}, party = {}, sale = {}, items = [], isS
 <table>
   <tr>
     ${partyBlock("Billed to:", "Place of Supply")}
-    ${partyBlock("Shipped to:", "Place of Delivery")}
+  ${shipBlock}
   </tr>
   <tr>
     <td>

@@ -577,11 +577,14 @@ const getAutoFetchValues = async (req, res) => {
         }
 
         // Quotation
+        // Quotation
         if (type === "Quotation") {
-            const weight =
+            // Create Master me weight nahi diya (null / khali / 0) to default 1
+            const cmWeight =
                 cm.totalWeight != null && cm.totalWeight !== ""
-                    ? String(cm.totalWeight)
-                    : null;
+                    ? Number(cm.totalWeight)
+                    : 0;
+            const weight = cmWeight > 0 ? String(cm.totalWeight) : "1";
 
             let rate = null;
             if (cm.code) {
@@ -600,8 +603,8 @@ const getAutoFetchValues = async (req, res) => {
                 }
             }
 
+            // weight ka note hata diya, kyunki ab hamesha default 1 milta hai
             const notes = [];
-            if (weight == null) notes.push("Total weight not set in Create Master");
             if (!cm.code) notes.push("Create Master code is empty");
             else if (rate == null)
                 notes.push(`No Create Pricing found for code ${cm.code}`);

@@ -10,7 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
-const { postSalesGst, reverseSalesGst,postSalesAccount } = require("../../../helper/gstLedger.js");
+const { postSalesGst, reverseSalesGst, postSalesAccount } = require("../../../helper/gstLedger.js");
 const { updateAccountBalance } = require("../../../helper/accountBalance.js");
 // ============================================================
 // HELPERS
@@ -186,8 +186,8 @@ const getNextSalesInvoiceNo = async (req, res) => {
         financialYearId: fy.financialYearId,
         tableName: "sales",
         idColumn: "salesId",
-       
-    prefixFor: "SALES INVOICE",
+
+        prefixFor: "SALES INVOICE",
       });
 
       const existing = await selectWithJoins(
@@ -324,7 +324,32 @@ const detailRow = (salesId, companyId, line) => ({
   netAmount: line.netAmount,
   delete: 0,
 });
+/** Shipping address: manual me hi fields save, "asit" me sab null (party ka address use hoga). */
+const shippingFields = (body) => {
+  const isManual = body.shippingAddressType === "manual";
+  return {
+    shippingAddressType: isManual ? "manual" : "asit",
+    shippingCountry: isManual ? orNull(body.shippingCountry) : null,
+    shippingState: isManual ? orNull(body.shippingState) : null,
+    shippingCity: isManual ? orNull(body.shippingCity) : null,
+    shippingDescription: isManual ? orNull(body.shippingDescription) : null,
+  };
+};
 
+/** PDF ke liye final shipping address text. */
+const resolveShippingAddress = (sale, partyAddress) => {
+  if (sale.shippingAddressType === "manual") {
+    return [
+      sale.shippingDescription,
+      sale.shippingCity,
+      sale.shippingState,
+      sale.shippingCountry,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  return partyAddress || "";
+};
 /** Header ke payment-related fields terms ke hisaab se. */
 const paymentFields = (body) => {
   const isBank = body.terms === "Bank";
@@ -348,7 +373,7 @@ const postInvoiceGst = async ({ req, companyId, fy, body, totals, salesId }) => 
     ["accountName"],
   );
   const partyName = partyRows[0]?.accountName || "";
-const { createdBy, createdType } = body;
+  const { createdBy, createdType } = body;
   const salesInvoiceNo = String(body.salesInvoiceNo).trim();
 
   const accountId = normalizeId(body.accountId);
@@ -381,14 +406,14 @@ const { createdBy, createdType } = body;
     const cashAccountId = normalizeId(body.cashAccountId);
     const { voucherNo } = await generateVoucherNo({
       companyId, financialYearId: fy.financialYearId,
-    tableName: "payment", idColumn: "paymentId",
-    prefixFor: "CASH RECEIPT",                       
-    extraWhere: { voucherType: "CASH RECEIPT" },
+      tableName: "payment", idColumn: "paymentId",
+      prefixFor: "CASH RECEIPT",
+      extraWhere: { voucherType: "CASH RECEIPT" },
     });
     await saveModel("payment", {
       companyId, financialYearId: fy.financialYearId,
       voucherType: "CASH RECEIPT",
-       paymentCollectedByModules: "SICR",   
+      paymentCollectedByModules: "SICR",
       voucherNo, date,
       selfAccountId: cashAccountId, selfDrOrCr: "DR",
       accountId, accountDrOrCr: "CR",
@@ -407,14 +432,14 @@ const { createdBy, createdType } = body;
     const { voucherNo } = await generateVoucherNo({
       companyId, financialYearId: fy.financialYearId,
       tableName: "payment", idColumn: "paymentId",
-       prefixFor: "BANK RECEIPT",                  
-    extraWhere: { voucherType: "BANK RECEIPT" },
+      prefixFor: "BANK RECEIPT",
+      extraWhere: { voucherType: "BANK RECEIPT" },
     });
     const modeUpper = String(body.paymentMode || "").toUpperCase();
     await saveModel("payment", {
       companyId, financialYearId: fy.financialYearId,
       voucherType: "BANK RECEIPT",
-         paymentCollectedByModules: "SIBR",   
+      paymentCollectedByModules: "SIBR",
       voucherNo, date,
       selfAccountId: bankAccountId, selfDrOrCr: "DR",
       accountId, accountDrOrCr: "CR",
@@ -431,8 +456,8 @@ const { createdBy, createdType } = body;
     await updateAccountBalance(bankAccountId, amount, "DR", companyId);
   }
 
-// ---- Sales GST (CR) ----
-await postSalesGst({
+  // ---- Sales GST (CR) ----
+  await postSalesGst({
     companyId,
     financialYearId: fy.financialYearId,
     date,
@@ -443,25 +468,25 @@ await postSalesGst({
     partyName,
     createdBy,
     createdType,
-});
+  });
 
-// ---- Sales Account (CR) ----
-await postSalesAccount({
+  // ---- Sales Account (CR) ----
+  await postSalesAccount({
     companyId,
     financialYearId: fy.financialYearId,
     date,
     amount: round2(
-        totals.grandTotal -
-        totals.cgstAmount -
-        totals.sgstAmount -
-        totals.igstAmount
+      totals.grandTotal -
+      totals.cgstAmount -
+      totals.sgstAmount -
+      totals.igstAmount
     ),
     salesId,
     salesInvoiceNo,
     partyName,
     createdBy,
     createdType,
-});
+  });
 };
 // ============================================================
 // CREATE SALES
@@ -513,13 +538,13 @@ const createSales = async (req, res) => {
       sgstAmount: totals.sgstAmount,
       igstAmount: totals.igstAmount,
       grandTotal: totals.grandTotal,
-
+      ...shippingFields(body),
       ...paymentFields(body),
 
       status: "pending",
 
-createdBy: body.createdBy,
-createdtype: body.createdType,
+      createdBy: body.createdBy,
+      createdtype: body.createdType,
 
       delete: 0,
     });
@@ -531,7 +556,7 @@ createdtype: body.createdType,
       await saveModel("salesdetails", detailRow(savedSalesId, companyId, line));
     }
     // ---- Sales GST ----
-      // ---- Sales ledger + GST ----
+    // ---- Sales ledger + GST ----
     await postInvoiceGst({ req, companyId, fy, body, totals, salesId: savedSalesId });
     return successResponse(
       res,
@@ -549,7 +574,7 @@ createdtype: body.createdType,
       },
       "Sales Invoice saved successfully",
     );
-     } catch (error) {
+  } catch (error) {
     if (savedSalesId) {
       try {
         await reverseSalesGst(req.companyId, String(req.body.salesInvoiceNo).trim());
@@ -572,8 +597,8 @@ createdtype: body.createdType,
         console.error("createSales rollback failed:", rollbackErr.message);
       }
     }
-   
-  
+
+
 
     if (error?.name === "SequelizeUniqueConstraintError") {
       return errorResponse(res, "This Sales Invoice already exists.");
@@ -650,7 +675,7 @@ const getSalesList = async (req, res) => {
     const salesIds = salesRows.map((r) => r.salesId);
 
     // ---- Employees (createdBy name) ----
-       // ---- Created By name: createdtype ke hisaab se employee ya company ----
+    // ---- Created By name: createdtype ke hisaab se employee ya company ----
     const isNumericId = (id) => id && !isNaN(Number(id));
 
     const employeeIds = [
@@ -758,7 +783,7 @@ const getSalesList = async (req, res) => {
     }
 
     const data = salesRows.map((s) => {
-        let createdByName = s.createdBy || "";
+      let createdByName = s.createdBy || "";
       if (s.createdtype === "Sale Executive") {
         createdByName = employeeMap[String(s.createdBy)] || createdByName;
       } else if (s.createdtype === "Super Admin") {
@@ -835,6 +860,11 @@ const getSalesById = async (req, res) => {
         "branchId",
         "dueDate",
         "narration",
+        "shippingAddressType",
+        "shippingCountry",
+        "shippingState",
+        "shippingCity",
+        "shippingDescription",
         "subTotal",
         "taxableAmount",
         "discountAmount",
@@ -863,7 +893,23 @@ const getSalesById = async (req, res) => {
 
     const accountMap = await getAccountMap(s.accountId ? [s.accountId] : [], companyId);
     const account = accountMap[String(s.accountId)];
-
+const [accFull = {}] = s.accountId
+  ? await selectWithJoins(
+      "account",
+      [],
+      { id: s.accountId, companyId, delete: 0 },
+      ["addressLine1", "area", "cityName", "stateName", "pincode"],
+    )
+  : [];
+const partyFullAddress = [
+  accFull.addressLine1,
+  accFull.area,
+  accFull.cityName,
+  accFull.stateName,
+  accFull.pincode,
+]
+  .filter(Boolean)
+  .join(", ");
     const branchMap = await getBranchMap(s.branchId ? [s.branchId] : [], companyId);
 
     let salesOrderNo = "";
@@ -913,11 +959,15 @@ const getSalesById = async (req, res) => {
         terms: s.terms || "",
         dueDate: s.dueDate || "",
         narration: s.narration || "",
-
+        shippingAddressType: s.shippingAddressType || "asit",
+        shippingCountry: s.shippingCountry || "",
+        shippingState: s.shippingState || "",
+        shippingCity: s.shippingCity || "",
+        shippingDescription: s.shippingDescription || "",
         accountId: s.accountId || null,
         partyName: account?.accountName || "",
         partyMobile: account?.mobileNo || "",
-        partyAddress: account?.address || "",
+    partyAddress: partyFullAddress || account?.address || "",
 
         branchId: s.branchId || null,
         branchName: branchMap[String(s.branchId)] || "",
@@ -1035,7 +1085,7 @@ const updateSales = async (req, res) => {
         sgstAmount: totals.sgstAmount,
         igstAmount: totals.igstAmount,
         grandTotal: totals.grandTotal,
-
+        ...shippingFields(body),
         ...paymentFields(body),
 
         updated: new Date(),
@@ -1054,7 +1104,7 @@ const updateSales = async (req, res) => {
       await saveModel("salesdetails", detailRow(Number(id), companyId, line));
     }
     // ---- Sales GST (naya) ----
-await postInvoiceGst({ req, companyId, fy, body, totals, salesId: Number(id) });
+    await postInvoiceGst({ req, companyId, fy, body, totals, salesId: Number(id) });
     return successResponse(
       res,
       {
@@ -1205,7 +1255,7 @@ const getPendingCreditInvoices = async (req, res) => {
         // receipts (salesId) + SO advance (salesOrderId)
         const receivedAmount = round2(
           (receivedMap[String(i.salesId)] || 0) +
-            (advMap[String(i.salesOrderId)] || 0),
+          (advMap[String(i.salesOrderId)] || 0),
         );
         return {
           id: String(i.salesId),
@@ -1271,7 +1321,8 @@ const buildInvoicePdf = async (companyId, salesId) => {
     { salesId, companyId, delete: 0 },
     [
       "salesId", "salesInvoiceNo", "salesDate", "terms", "accountId", "salesOrderId",
-      "narration", "subTotal", "taxableAmount", "discountAmount",
+      "narration", "shippingAddressType", "shippingCountry", "shippingState",
+      "shippingCity", "shippingDescription", "subTotal", "taxableAmount", "discountAmount",
       "cgstAmount", "sgstAmount", "igstAmount", "grandTotal",
     ],
   );
@@ -1350,8 +1401,17 @@ const buildInvoicePdf = async (companyId, salesId) => {
     console.error("print: QR generate failed:", e.message);
   }
 
-  const isSameState = Number(sale.igstAmount) === 0;
-  const html = buildInvoiceHtml({ company, party, sale, items, isSameState, qr });
+const isSameState = Number(sale.igstAmount) === 0;
+const shippingAddress = resolveShippingAddress(sale, party.address);
+const html = buildInvoiceHtml({
+  company,
+  party,
+  sale,
+  items,
+  isSameState,
+  qr,
+  shippingAddress,
+});
   const pdf = await htmlToPdf(html);
 
   const safeName = String(sale.salesInvoiceNo || salesId).replace(/[^\w.-]+/g, "-");

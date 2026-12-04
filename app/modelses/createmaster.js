@@ -28,24 +28,25 @@ module.exports = (sequelize) => {
       field: "description",
     },
 
+    // Actual Item hidden: field table me hai, bas ab NULL allowed hai
     actualItem: {
       type: DataTypes.JSONB,
-      allowNull: false,
-      defaultValue: [],
+      allowNull: true,
+      defaultValue: null,
       field: "actualItem",
     },
 
-code: {
-  type: DataTypes.STRING(100),
-  allowNull: true,
-  field: "code",
-},
+    code: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+      field: "code",
+    },
 
-totalWeight: {
-  type: DataTypes.DECIMAL(15, 2),
-  allowNull: true,
-  field: "totalWeight",
-},
+    totalWeight: {
+      type: DataTypes.DECIMAL(15, 2),
+      allowNull: true,
+      field: "totalWeight",
+    },
 
     status: {
       type: DataTypes.STRING(20),

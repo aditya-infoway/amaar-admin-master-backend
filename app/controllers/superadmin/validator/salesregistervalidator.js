@@ -80,7 +80,43 @@ const validateSales = Joi.object().keys({
   }),
 
   narration: Joi.string().allow(null, "").optional(),
+  shippingAddressType: Joi.string().valid("asit", "manual").default("asit"),
 
+  shippingCountry: Joi.when("shippingAddressType", {
+    is: "manual",
+    then: Joi.string().trim().required().messages({
+      "string.empty": "Shipping country is required",
+      "any.required": "Shipping country is required",
+    }),
+    otherwise: Joi.any().allow(null, "").optional(),
+  }),
+
+  shippingState: Joi.when("shippingAddressType", {
+    is: "manual",
+    then: Joi.string().trim().required().messages({
+      "string.empty": "Shipping state is required",
+      "any.required": "Shipping state is required",
+    }),
+    otherwise: Joi.any().allow(null, "").optional(),
+  }),
+
+  shippingCity: Joi.when("shippingAddressType", {
+    is: "manual",
+    then: Joi.string().trim().required().messages({
+      "string.empty": "Shipping city is required",
+      "any.required": "Shipping city is required",
+    }),
+    otherwise: Joi.any().allow(null, "").optional(),
+  }),
+
+  shippingDescription: Joi.when("shippingAddressType", {
+    is: "manual",
+    then: Joi.string().trim().required().messages({
+      "string.empty": "Shipping address is required",
+      "any.required": "Shipping address is required",
+    }),
+    otherwise: Joi.any().allow(null, "").optional(),
+  }),
   // ---- totals (server recalculates; sirf IGST/CGST decision use hota hai) ----
   subTotal: Joi.number().optional(),
   taxableAmount: Joi.number().optional(),

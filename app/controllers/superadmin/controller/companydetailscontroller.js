@@ -32,6 +32,7 @@ const CATEGORY_MASTER_LIST = [
   "Tool Box",
   "Spare Wheel Carrier",
   "Finished Goods",
+   "Asset",
 ];
 
 
