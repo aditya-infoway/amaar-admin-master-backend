@@ -37,7 +37,16 @@ module.exports = (sequelize) => {
     dueDate: { type: DataTypes.DATEONLY, allowNull: true, field: "dueDate" },
 
     narration: { type: DataTypes.TEXT, allowNull: true, field: "narration" },
-
+    shippingAddressType: {
+      type: DataTypes.STRING(10),
+      allowNull: true,
+      defaultValue: "asit",
+      field: "shippingAddressType",
+    },
+    shippingCountry: { type: DataTypes.STRING(100), allowNull: true, field: "shippingCountry" },
+    shippingState: { type: DataTypes.STRING(100), allowNull: true, field: "shippingState" },
+    shippingCity: { type: DataTypes.STRING(100), allowNull: true, field: "shippingCity" },
+    shippingDescription: { type: DataTypes.STRING(500), allowNull: true, field: "shippingDescription" },
     subTotal: {
       type: DataTypes.DECIMAL(15, 2),
       allowNull: false,

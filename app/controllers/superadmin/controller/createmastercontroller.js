@@ -7,6 +7,12 @@ const {
   selectWithJoins,
 } = require("../../../helper/index.js");
 
+// ---- helper: totalWeight optional hai, khali ho to null ----
+const normalizeWeight = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  return Number(value);
+};
+
 // ---------------- CREATE ----------------
 const createCreateMaster = async (req, res) => {
   try {
@@ -16,8 +22,10 @@ const createCreateMaster = async (req, res) => {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
 
-    const { type, description, actualItem, code, totalWeight, status } =
-      req.body;
+    // Actual Item hidden
+    // const { type, description, actualItem, code, totalWeight, status } =
+    //   req.body;
+    const { type, description, code, totalWeight, status } = req.body;
 
     const typeExists = await selectWithJoins(
       "createmaster",
@@ -34,9 +42,9 @@ const createCreateMaster = async (req, res) => {
       companyId,
       type: type.trim(),
       description: description.trim(),
-      actualItem,
+      // actualItem, // Actual Item hidden
       code: code.trim(),
-      totalWeight,
+      totalWeight: normalizeWeight(totalWeight),
       status,
       delete: 0,
     };
@@ -81,7 +89,7 @@ const getCreateMasterList = async (req, res) => {
         "companyId",
         "type",
         "description",
-        "actualItem",
+        "actualItem", // column DB me hai, isliye fetch chalta rahega
         "code",
         "totalWeight",
         "status",
@@ -151,15 +159,18 @@ const updateCreateMaster = async (req, res) => {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
 
-    const {
-      createMasterId,
-      type,
-      description,
-      actualItem,
-      code,
-      totalWeight,
-      status,
-    } = req.body;
+    // Actual Item hidden
+    // const {
+    //   createMasterId,
+    //   type,
+    //   description,
+    //   actualItem,
+    //   code,
+    //   totalWeight,
+    //   status,
+    // } = req.body;
+    const { createMasterId, type, description, code, totalWeight, status } =
+      req.body;
 
     const existing = await selectWithJoins(
       "createmaster",
@@ -196,9 +207,9 @@ const updateCreateMaster = async (req, res) => {
       {
         type: type.trim(),
         description: description.trim(),
-        actualItem,
+        // actualItem, // Actual Item hidden (purani value DB me waisi hi rahegi)
         code: code.trim(),
-        totalWeight,
+        totalWeight: normalizeWeight(totalWeight),
         status,
         updated: new Date(),
       },

@@ -321,6 +321,7 @@ const createBom = async (req, res) => {
 };
 
 // ---------------- BULK IMPORT (Excel) ----------------
+// ---------------- BULK IMPORT (Excel) ----------------
 const bulkImportBom = async (req, res) => {
   const t = await sequelize.transaction();
   try {
@@ -330,43 +331,65 @@ const bulkImportBom = async (req, res) => {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
 
-    const { boms } = req.body;
+    const { boms = [], invalidRows = [] } = req.body;
 
     const codeMap = await getItemMasterByCode(companyId);
     const errors = [];
 
-    // ---- Item check (code + name required, DB me hona chahiye) ----
-    const cache = new Map();
-    const checkItem = (code, name, label, strict = STRICT_NAME_MATCH) => {
-      const key = `${code}||${normName(name)}||${strict}`;
-      if (cache.has(key)) return cache.get(key);
+    const pushErr = (r, column, reason, suggestion) => {
+      errors.push({
+        row: r.excelRow ? `Row ${r.excelRow}` : r.label || "",
+        excelRow: r.excelRow || null,
+        parentCode: r.parentCode || "",
+        childCode: r.childCode || "",
+        column,
+        reason,
+        suggestion,
+      });
+    };
 
-      let result = null;
+    // column = "Parent" | "Child"
+    const checkItem = (code, name, r, column, strict = STRICT_NAME_MATCH) => {
+      const nameCol = column === "Parent" ? "Item" : "Child Name";
+
       if (!code) {
-        errors.push({ row: label, reason: "Item Code is required" });
-      } else if (!name) {
-        errors.push({
-          row: label,
-          reason: `Item Name is required for item code "${code}"`,
-        });
-      } else {
-        const master = codeMap.get(code);
-        if (!master) {
-          errors.push({
-            row: label,
-            reason: `Item "${code}" not found in Item Master`,
-          });
-        } else if (strict && normName(master.itemName) !== normName(name)) {
-          errors.push({
-            row: label,
-            reason: `Item Name "${name}" does not match Item Master name "${master.itemName}" for code "${code}"`,
-          });
-        } else {
-          result = master;
-        }
+        pushErr(
+          r,
+          column,
+          "Item Code is required",
+          `Enter the item code in the ${column} column, or delete this row.`,
+        );
+        return null;
       }
-      cache.set(key, result);
-      return result;
+      if (!name) {
+        pushErr(
+          r,
+          nameCol,
+          `Item Name is required for item code "${code}"`,
+          `Enter the name for "${code}" in the ${nameCol} column.`,
+        );
+        return null;
+      }
+      const master = codeMap.get(code);
+      if (!master) {
+        pushErr(
+          r,
+          column,
+          `Item "${code}" not found in Item Master`,
+          `Add "${code}" to Item Master, or check the code in Excel for spelling mistakes or extra spaces.`,
+        );
+        return null;
+      }
+      if (strict && normName(master.itemName) !== normName(name)) {
+        pushErr(
+          r,
+          nameCol,
+          `Item Name "${name}" does not match Item Master name "${master.itemName}" for code "${code}"`,
+          `Replace the name in Excel with the Item Master name: "${master.itemName}"`,
+        );
+        return null;
+      }
+      return master;
     };
 
     // ---- Flat rows -> nested children (cycle safe) ----
@@ -378,10 +401,12 @@ const bulkImportBom = async (req, res) => {
 
       for (const r of rows) {
         if (nextPath.has(r.childCode)) {
-          errors.push({
-            row: r.label,
-            reason: `Circular reference: "${r.childCode}" is already a parent above it`,
-          });
+          pushErr(
+            r,
+            "Child",
+            `Circular reference: "${r.childCode}" is already a parent above it`,
+            "Remove this row, or correct the Parent / Child code so it does not form a loop.",
+          );
           continue;
         }
 
@@ -405,9 +430,7 @@ const bulkImportBom = async (req, res) => {
       return out;
     };
 
-    // ---- Har root ko validate karke tree banao ----
-    // NOTE: bomCode / bomName yahan se set nahi hote. Wo Edit me
-    // Finished Goods chunne par aate hain.
+    // ---- Validate each root and build tree ----
     const prepared = [];
     const seenRoots = new Set();
 
@@ -415,10 +438,12 @@ const bulkImportBom = async (req, res) => {
       const rootCode = cleanStr(bom.itemCode);
 
       if (seenRoots.has(rootCode)) {
-        errors.push({
-          row: rootCode,
-          reason: `Root item "${rootCode}" is repeated in the file`,
-        });
+        pushErr(
+          { parentCode: rootCode },
+          "Parent",
+          `Root item "${rootCode}" is repeated in the file`,
+          "Keep the same root item only once in the file.",
+        );
         continue;
       }
       seenRoots.add(rootCode);
@@ -427,6 +452,7 @@ const bulkImportBom = async (req, res) => {
         const parentCode = cleanStr(c.parentCode);
         const childCode = cleanStr(c.childCode);
         return {
+          excelRow: Number(c.excelRow) || null,
           parentCode,
           parentName: cleanStr(c.parentName),
           childCode,
@@ -441,18 +467,15 @@ const bulkImportBom = async (req, res) => {
         };
       });
 
-      // Parent: code DB me ho, naam bas diya ho | Child: naam bhi match ho
+      // Parent: code must exist, name just required | Child: name must match too
       for (const r of rows) {
-        checkItem(r.parentCode, r.parentName, r.label, false);
-        checkItem(r.childCode, r.childName, r.label);
+        checkItem(r.parentCode, r.parentName, r, "Parent", false);
+        checkItem(r.childCode, r.childName, r, "Child");
       }
 
-      // Root item (Excel me jo kisi ka child nahi hai)
       const rootRow = rows.find((r) => r.parentCode === rootCode);
-      const rootName = rootRow ? rootRow.parentName : "";
-      const rootMaster = checkItem(rootCode, rootName, rootCode, false);
+      const rootMaster = codeMap.get(rootCode);
 
-      // Parent -> children map (serialNo ke order me)
       const childrenMap = new Map();
       rows.forEach((r) => {
         if (!childrenMap.has(r.parentCode)) childrenMap.set(r.parentCode, []);
@@ -468,6 +491,7 @@ const bulkImportBom = async (req, res) => {
         prepared.push({
           rootCode,
           rootItemId: rootMaster.itemId,
+          rootExcelRow: rootRow ? rootRow.excelRow : null,
           items: [
             {
               refItemId: rootMaster.itemId,
@@ -482,7 +506,7 @@ const bulkImportBom = async (req, res) => {
       }
     }
 
-    // ---- Duplicate guard: same root pehle se import ho chuka aur setup baaki ----
+    // ---- Duplicate guard: root already imported and setup pending ----
     if (prepared.length > 0) {
       const pendingBoms = await Bom.findAll({
         where: { companyId, setupStatus: "pending", delete: 0 },
@@ -507,34 +531,45 @@ const bulkImportBom = async (req, res) => {
         const dupIds = new Set(pendingRoots.map((r) => Number(r.itemId)));
         prepared.forEach((p) => {
           if (dupIds.has(Number(p.rootItemId))) {
-            errors.push({
-              row: p.rootCode,
-              reason: `Root item "${p.rootCode}" is already imported and waiting for BOM Name. Edit that BOM (or delete it) first.`,
-            });
+            pushErr(
+              { excelRow: p.rootExcelRow, parentCode: p.rootCode },
+              "Parent",
+              `Root item "${p.rootCode}" is already imported and waiting for BOM Name.`,
+              "Edit and complete the existing pending BOM, or delete it, then import again.",
+            );
           }
         });
       }
     }
 
-    // ---- Koi bhi error => poora import reject ----
+    // ---- Half-filled rows (skipped by frontend) ----
+    (invalidRows || []).forEach((x) => {
+      const col = x.missing === "parent" ? "Parent" : "Child";
+      pushErr(
+        {
+          excelRow: x.excelRow,
+          parentCode: x.parentCode,
+          childCode: x.childCode,
+        },
+        x.missing === "both" ? "Parent / Child" : col,
+        x.missing === "both"
+          ? "Parent and Child code both are blank"
+          : `${col} code is blank`,
+        "Fill in the missing code, or delete the row. (This row was ignored during import.)",
+      );
+    });
+
+    // ---- Any error => reject whole import ----
     if (errors.length > 0) {
       await t.rollback();
-
-      const details = errors
-        .slice(0, 3)
-        .map((e) => `${e.row}: ${e.reason}`)
-        .join(" | ");
-
       return errorResponse(
         res,
-        `Import rejected (${errors.length} problem${errors.length > 1 ? "s" : ""}). ${details}${errors.length > 3 ? " ..." : ""}`,
+        `Import rejected (${errors.length} problem${errors.length > 1 ? "s" : ""}).`,
         errors,
       );
     }
 
-    // ---- Sab sahi: insert ----
-    // bomCode / bomName / finishedGoods khali, setupStatus = pending,
-    // Active/Inactive = inactive (user Edit me BOM Name chunke baad me badlega)
+    // ---- All good: insert ----
     for (const p of prepared) {
       const header = await Bom.create(
         {

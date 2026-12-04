@@ -8,7 +8,7 @@ const {
   selectWithJoinsV2,
   getBlobTempPublicUrl,
 } = require("../../../helper/index.js");
-
+const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
 
@@ -32,6 +32,7 @@ const CATEGORY_MASTER_LIST = [
   "Tool Box",
   "Spare Wheel Carrier",
   "Finished Goods",
+   "Asset",
 ];
 
 
@@ -97,6 +98,86 @@ const syncDefaultItemCategories = async (companyId) => {
   }
 };
 
+
+
+
+// ---- Default Item Groups (auto-created on company creation) ----
+const GROUP_MASTER_LIST = ["Tipper", "Trailer", "Side Wall"];
+const DEFAULT_GROUP_CATEGORY = "Finished Goods";
+
+const syncDefaultItemGroups = async (companyId) => {
+  // 1. Pehle ensure karo ki default categories (Finished Goods) bani hui hain
+  await syncDefaultItemCategories(companyId);
+
+  // 2. Finished Goods ka itemCategoryId nikalo
+  const categoryRows = await selectWithJoins(
+    "itemcategory",
+    [],
+    { companyId, delete: 0 },
+    ["itemCategoryId", "categoryName"],
+  );
+
+  const finishedGoods = categoryRows.find(
+    (row) =>
+      String(row.categoryName || "").trim().toLowerCase() ===
+      DEFAULT_GROUP_CATEGORY.toLowerCase(),
+  );
+
+  if (!finishedGoods) {
+    throw new Error("Finished Goods category not found for default groups");
+  }
+
+  const finishedGoodsId = finishedGoods.itemCategoryId;
+
+  // 3. Is company ke ALL groups (delete filter nahi, taaki deleted default wapas aa sake)
+  const existingRows = await selectWithJoins(
+    "itemgroup",
+    [],
+    { companyId },
+    ["itemGroupId", "groupName", "groupType", "itemCategoryId", "status", "delete"],
+  );
+
+  for (const groupName of GROUP_MASTER_LIST) {
+    const existing = existingRows.find(
+      (row) =>
+        String(row.groupName || "").trim().toLowerCase() ===
+        groupName.trim().toLowerCase(),
+    );
+
+    if (existing) {
+      const isCorrectDefault =
+        String(existing.groupType || "").toLowerCase() === "default" &&
+        Number(existing.delete) === 0 &&
+        String(existing.itemCategoryId) === String(finishedGoodsId);
+
+      if (!isCorrectDefault) {
+        await updateModel(
+          "itemgroup",
+          {
+            groupType: "default",
+            itemCategoryId: finishedGoodsId,
+            status: "active",
+            delete: 0,
+            updated: new Date(),
+          },
+          { itemGroupId: existing.itemGroupId, companyId },
+        );
+      }
+      continue;
+    }
+
+    await saveModel("itemgroup", {
+      companyId,
+      groupName,
+      groupType: "default",
+      itemCategoryId: finishedGoodsId,
+      status: "active",
+      delete: 0,
+    });
+  }
+
+  return true;
+};
 
 
 // ---- Create Company Details + Financial Year ----
@@ -204,6 +285,7 @@ const createCompanyDetails = async (req, res) => {
     }
 
     await syncDefaultItemCategories(companyId);
+    await syncDefaultItemGroups(companyId);
     await syncDefaultGstAccounts(companyId);
 
     return successResponse(
@@ -489,11 +571,93 @@ const updateCompanyDetails = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---- Change Company Password ----
+const changeCompanyPassword = async (req, res) => {
+  try {
+    const companyId = await getCompanyIdFromToken(req);
 
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    // ✅ email bhi destructure karo
+    const { email, currentPassword, newPassword, confirmPassword } = req.body;
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      return requiredmessage(res, "All password fields are required.");
+    }
+    if (newPassword.length < 4 || newPassword.length > 24) {
+      return requiredmessage(
+        res,
+        "New password must be between 4 and 24 characters long."
+      );
+    }
+
+    if (newPassword !== confirmPassword) {
+      return requiredmessage(res, "New password and confirm password do not match.");
+    }
+
+    if (currentPassword === newPassword) {
+      return requiredmessage(
+        res,
+        "New password must be different from current password."
+      );
+    }
+
+    // ✅ email column bhi fetch karo
+    const company = await selectWithJoins(
+      "company",
+      [],
+      { companyId, delete: 0 },
+      ["companyId", "email", "password"]
+    );
+
+    if (!company.length) {
+      return requiredmessage(res, "Company not found.");
+    }
+
+    // ✅ Email match check
+    if (
+      String(company[0].email || "").trim().toLowerCase() !==
+      String(email || "").trim().toLowerCase()
+    ) {
+      return requiredmessage(res, "Email ID does not match.");
+    }
+
+    // Verify current password
+    const isValid = await bcrypt.compare(
+      currentPassword,
+      company[0].password
+    );
+
+    if (!isValid) {
+      return requiredmessage(res, "Current password is incorrect.");
+    }
+
+    // Hash new password
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await updateModel(
+      "company",
+      {
+        password: hashedPassword,
+        updated: new Date(),
+      },
+      { companyId, delete: 0 }
+    );
+
+    return successResponse(res, {}, "Password changed successfully.");
+  } catch (error) {
+    console.log("Change password error:", error);
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   createCompanyDetails,
   getFinancialYears,
   getCompanyDetails,
   updateCompanyDetails,
   syncDefaultItemCategories,
+  syncDefaultItemGroups,
+  changeCompanyPassword,
 };

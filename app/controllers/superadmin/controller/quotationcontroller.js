@@ -43,6 +43,173 @@ const normalizeId = (value) => {
 
 const round2 = (value) => Number(Number(value || 0).toFixed(2));
 
+
+
+// ============================================================
+// TIPPER / TRAILER = Finished Goods (default group) + Model Price
+// ============================================================
+
+// ============================================================
+// TIPPER / TRAILER = Model Price lines ke group se
+// ============================================================
+
+const VEHICLE_GROUP_NAME = { tipper: "Tipper", trailer: "Trailer", sidewall: "Side Wall" };
+const VEHICLE_TYPES = Object.keys(VEHICLE_GROUP_NAME);
+
+const todayLocal = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+// Effective ho chuke Model Prices, jinhe koi effective naya reference nahi kar raha
+const getLiveModelPrices = async (companyId) => {
+  const today = todayLocal();
+  const rows = (
+    await selectWithJoins(
+      "modelprice",
+      [],
+      { companyId, delete: 0, status: "active" },
+      ["modelPriceId", "finishedGoodsItemId", "modelName", "effectiveDate", "referenceModelPriceId"],
+      [["modelPriceId", "DESC"]],
+    )
+  ).map((h) => (h.toJSON ? h.toJSON() : h));
+
+  const effective = rows.filter(
+    (r) => !r.effectiveDate || String(r.effectiveDate).slice(0, 10) <= today,
+  );
+  const superseded = new Set(
+    effective.map((r) => Number(r.referenceModelPriceId)).filter(Boolean),
+  );
+  return effective.filter((r) => !superseded.has(Number(r.modelPriceId)));
+};
+
+
+// Default group (Tipper / Trailer) ka itemGroupId
+const getVehicleGroupId = async (companyId, vehicleType) => {
+  const groupName = VEHICLE_GROUP_NAME[vehicleType];
+  if (!groupName) return null;
+
+  const groups = await selectWithJoins(
+    "itemgroup",
+    [],
+    { companyId, delete: 0, groupType: "default" },
+    ["itemGroupId", "groupName"],
+  );
+
+  const match = groups.find(
+    (g) =>
+      String(g.groupName || "").trim().toLowerCase() ===
+      groupName.toLowerCase(),
+  );
+
+  return match ? match.itemGroupId : null;
+};
+
+// Us group ki lines ka modelPriceId-wise total value
+// Total value of ALL lines of a model price (no group filter)
+const getModelTotals = async (modelPriceIds = null) => {
+  const where = { delete: 0 };
+  if (modelPriceIds) where.modelPriceId = modelPriceIds;
+
+  const lines = await selectWithJoins("modelpriceitem", [], where, [
+    "modelPriceId",
+    "value",
+  ]);
+
+  const totals = new Map();
+  for (const l of lines) {
+    const v = parseFloat(l.value);
+    if (Number.isNaN(v)) continue;
+    const key = Number(l.modelPriceId);
+    totals.set(key, (totals.get(key) || 0) + v);
+  }
+  return totals;
+};
+
+const getFinishedGoodsMap = async (companyId, itemIds) => {
+  if (!itemIds.length) return new Map();
+  const items = await selectWithJoins(
+    "itemmaster",
+    [],
+    { companyId, delete: 0, itemId: itemIds },
+    ["itemId", "itemCode", "itemName", "groupId"],
+  );
+  return new Map(
+    items.map((i) => {
+      const p = i.toJSON ? i.toJSON() : i;
+      return [Number(p.itemId), p];
+    }),
+  );
+};
+
+// Dropdown list
+const getVehicleModelOptions = async (companyId, vehicleType) => {
+  const groupId = await getVehicleGroupId(companyId, vehicleType);
+  if (!groupId) return [];
+
+  const headers = await getLiveModelPrices(companyId);
+
+  if (!headers.length) return [];
+
+  const fgMap = await getFinishedGoodsMap(
+    companyId,
+    headers.map((h) => h.finishedGoodsItemId),
+  );
+  const totals = await getModelTotals(headers.map((h) => h.modelPriceId));
+
+
+  const options = [];
+
+  for (const h of headers) {
+    const row = h;
+    const fgId = Number(row.finishedGoodsItemId);
+    const fg = fgMap.get(fgId);
+
+    // main group of the finished good must match Tipper / Trailer
+    if (!fg || Number(fg.groupId) !== Number(groupId)) continue;
+
+
+
+    const total = Number((totals.get(Number(row.modelPriceId)) || 0).toFixed(2));
+    if (total <= 0) continue;
+
+    options.push({
+      modelPriceId: row.modelPriceId,
+      finishedGoodsItemId: fgId,
+      label: row.modelName || fg.itemName || `Model ${row.modelPriceId}`,
+      totalValue: total,
+    });
+  }
+
+  return options;
+};
+
+// Save/update validation
+const getVehicleModelById = async (companyId, vehicleType, modelPriceId) => {
+  const groupId = await getVehicleGroupId(companyId, vehicleType);
+  if (!groupId) return null;
+
+  const live = await getLiveModelPrices(companyId);
+  const row = live.find((r) => Number(r.modelPriceId) === Number(modelPriceId));
+  if (!row) return null;
+
+  const fgMap = await getFinishedGoodsMap(companyId, [row.finishedGoodsItemId]);
+  const fg = fgMap.get(Number(row.finishedGoodsItemId));
+  if (!fg || Number(fg.groupId) !== Number(groupId)) return null;
+
+  const totals = await getModelTotals([Number(modelPriceId)]);
+  const total = Number((totals.get(Number(modelPriceId)) || 0).toFixed(2));
+  if (total <= 0) return null;
+
+  return {
+    modelPriceId: row.modelPriceId,
+    label: row.modelName || fg.itemName || `Model ${row.modelPriceId}`,
+    totalValue: total,
+  };
+};
+
+
 // Lead details are never copied into the quotation. Always read them live from the lead.
 const getLeadMap = async (leadIds, companyId) => {
   const ids = [
@@ -84,17 +251,21 @@ const leadFieldsForQuotation = (lead) => ({
 // VALIDATE CREATE MASTER SELECTIONS + GET PRICES
 // ============================================================
 
-// Fields not required when vehicleType = "tipper" (hidden on the frontend for Tipper)
-const TIPPER_OPTIONAL_FIELDS = [
-  "axle",
-  "suspension",
-  "tyre",
-  "rim",
-  "landingLeg",
-  "brakeSystem",
-  "electricalTapes",
-  "spareWheelCarrier",
-];
+// Fields hidden (and therefore not required / not priced) per vehicle type
+const OPTIONAL_FIELDS_BY_TYPE = {
+  tipper: [
+    "axle",
+    "suspension",
+    "tyre",
+    "rim",
+    "landingLeg",
+    "brakeSystem",
+    "electricalTapes",
+    "spareWheelCarrier",
+  ],
+  trailer: [],
+  sidewall: ["hydraulic"],
+};
 
 const getQuotationMasterPrices = async ({
   companyId,
@@ -105,9 +276,43 @@ const getQuotationMasterPrices = async ({
   let basicCost = 0;
 
   for (const [field, type] of Object.entries(MASTER_TYPES)) {
-    // These fields are optional for Tipper
-    if (vehicleType === "tipper" && TIPPER_OPTIONAL_FIELDS.includes(field)) {
+    // Fields hidden for this vehicle type
+    if ((OPTIONAL_FIELDS_BY_TYPE[vehicleType] || []).includes(field)) {
       result[field] = null;
+      continue;
+    }
+
+    // Tipper / Trailer: Create Master nahi, Model Price se aata hai
+    if (field === "trailer") {
+      const label = VEHICLE_GROUP_NAME[vehicleType] || "Trailer";
+      const modelPriceId = normalizeId(selections.trailer);
+
+      if (!modelPriceId) {
+        throw new Error(`${label} selection is required.`);
+      }
+
+      const model = await getVehicleModelById(
+        companyId,
+        vehicleType,
+        modelPriceId,
+      );
+
+      if (!model) {
+        throw new Error(
+          `Invalid ${label} selected. Please select a valid ${label} model price.`,
+        );
+      }
+
+      if (!Number.isFinite(model.totalValue) || model.totalValue <= 0) {
+        throw new Error(
+          "Price not set. Please set the price in Model Price first.",
+        );
+      }
+
+      result.trailer = model.modelPriceId;
+      result.trailerDescription = model.label;
+      result.trailerPrice = model.totalValue;
+      basicCost += model.totalValue;
       continue;
     }
 
@@ -240,6 +445,49 @@ const calculateQuotationAmount = ({
   };
 };
 
+
+
+
+
+
+
+
+// ============================================================
+// GET VEHICLE MODELS (Tipper / Trailer dropdown)
+// ============================================================
+
+const getQuotationVehicleModels = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    const vehicleType = String(req.query.vehicleType || "").toLowerCase();
+
+    if (!VEHICLE_TYPES.includes(vehicleType)) {
+      return errorResponse(res, "Vehicle type must be tipper, trailer or sidewall.");
+    }
+
+    const options = await getVehicleModelOptions(companyId, vehicleType);
+
+    return successResponse(res, options, "Vehicle models fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
+
+
+
+
+
+
+
+
+
+
+
 // ============================================================
 // GET NEXT QUOTATION NO
 // ============================================================
@@ -296,11 +544,8 @@ const createQuotation = async (req, res) => {
 
     const {
       financialYearId,
-
       leadId,
-
       vehicleType,
-
       trailer,
       chassis,
       body,
@@ -318,9 +563,7 @@ const createQuotation = async (req, res) => {
       supdRupd,
       box,
       spareWheelCarrier,
-
       warranty,
-
       discountType,
       discountValue,
 
@@ -344,7 +587,7 @@ const createQuotation = async (req, res) => {
       spareWheelCarrier: "Spare Wheel Carrier",
     };
 
-    if (vehicleType === "trailer") {
+    if (vehicleType === "trailer" || vehicleType === "sidewall") {
       const fieldValues = {
         axle,
         suspension,
@@ -643,10 +886,10 @@ const getQuotationList = async (req, res) => {
       }
     }
 
-   const leadMap = await getLeadMap(
-  quotations.map((q) => q.leadId),
-  companyId,
-);
+    const leadMap = await getLeadMap(
+      quotations.map((q) => q.leadId),
+      companyId,
+    );
     const data = quotations.map((quotation) => {
       // ✅ Handle different createdBy values
       let createdByName = quotation.createdBy || "";
@@ -665,7 +908,7 @@ const getQuotationList = async (req, res) => {
         financialYearId: quotation.financialYearId,
         qNo: quotation.qNo,
         leadId: quotation.leadId,
-            ...leadFieldsForQuotation(leadMap.get(String(quotation.leadId))),
+        ...leadFieldsForQuotation(leadMap.get(String(quotation.leadId))),
         vehicleType: quotation.vehicleType,
         trailer: quotation.trailer,
         chassis: quotation.chassis,
@@ -779,7 +1022,7 @@ const getQuotationById = async (req, res) => {
 
     const quotation = rows[0];
 
-        const leadMap = await getLeadMap([quotation.leadId], companyId);
+    const leadMap = await getLeadMap([quotation.leadId], companyId);
 
     return successResponse(
       res,
@@ -789,7 +1032,7 @@ const getQuotationById = async (req, res) => {
         qNo: quotation.qNo,
         leadId: quotation.leadId,
 
-                ...leadFieldsForQuotation(leadMap.get(String(quotation.leadId))),
+        ...leadFieldsForQuotation(leadMap.get(String(quotation.leadId))),
 
         vehicleType: quotation.vehicleType,
 
@@ -922,7 +1165,7 @@ const updateQuotation = async (req, res) => {
       spareWheelCarrier: "Spare Wheel Carrier",
     };
 
-    if (vehicleType === "trailer") {
+    if (vehicleType === "trailer" || vehicleType === "sidewall") {
       const fieldValues = {
         axle,
         suspension,
@@ -949,7 +1192,7 @@ const updateQuotation = async (req, res) => {
       return errorResponse(res, "Lead is required.");
     }
 
-       const leadCheck = await selectWithJoins(
+    const leadCheck = await selectWithJoins(
       "lead",
       [],
       { leadId, companyId, delete: 0 },
@@ -959,10 +1202,10 @@ const updateQuotation = async (req, res) => {
       return errorResponse(res, "Selected lead was not found.");
     }
 
-    if (!["tipper", "trailer"].includes(vehicleType)) {
+    if (!VEHICLE_TYPES.includes(vehicleType)) {
       return errorResponse(
         res,
-        "Vehicle type must be either tipper or trailer.",
+        "Vehicle type must be tipper, trailer or sidewall.",
       );
     }
 
@@ -1141,7 +1384,7 @@ const deleteQuotation = async (req, res) => {
       return requiredmessage(res, "Quotation not found.");
     }
 
-   
+
 
     return successResponse(
       res,
@@ -1162,4 +1405,5 @@ module.exports = {
   getQuotationById,
   updateQuotation,
   deleteQuotation,
+  getQuotationVehicleModels,
 };

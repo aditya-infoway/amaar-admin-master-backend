@@ -13,41 +13,47 @@ const createCreateMaster = Joi.object().keys({
     "any.required": "Description is required",
   }),
 
-  actualItem: Joi.array()
-    .items(
-      Joi.object({
-        id: Joi.string().trim().required().messages({
-          "string.empty": "Actual item id is required",
-          "any.required": "Actual item id is required",
-        }),
+  // Actual Item hidden
+  // actualItem: Joi.array()
+  //   .items(
+  //     Joi.object({
+  //       id: Joi.string().trim().required().messages({
+  //         "string.empty": "Actual item id is required",
+  //         "any.required": "Actual item id is required",
+  //       }),
+  //
+  //       name: Joi.string().trim().required().messages({
+  //         "string.empty": "Actual item name is required",
+  //         "any.required": "Actual item name is required",
+  //       }),
+  //
+  //       weight: Joi.number().allow(null, "").min(0).messages({
+  //         "number.base": "Actual item weight must be a number",
+  //       }),
+  //     }),
+  //   )
+  //
+  //   .min(1)
+  //   .required()
+  //   .messages({
+  //     "array.base": "Actual item must be an array",
+  //     "array.min": "At least one actual item is required",
+  //     "any.required": "Actual item is required",
+  //   }),
 
-        name: Joi.string().trim().required().messages({
-          "string.empty": "Actual item name is required",
-          "any.required": "Actual item name is required",
-        }),
-
-        weight: Joi.number().allow(null, "").min(0).messages({
-          "number.base": "Actual item weight must be a number",
-        }),
-      }),
-    )
-
-    .min(1)
-    .required()
-    .messages({
-      "array.base": "Actual item must be an array",
-      "array.min": "At least one actual item is required",
-      "any.required": "Actual item is required",
-    }),
+  // Frontend abhi bhi actualItem: [] bhej raha hai, isliye optional allow rakha
+  // (Joi unknown key reject karta hai). Frontend se hata do to ye line bhi hata sakte ho.
+  actualItem: Joi.array().items(Joi.any()).allow(null).optional(),
 
   code: Joi.string().trim().required().messages({
     "string.empty": "Code is required",
     "any.required": "Code is required",
   }),
 
-  totalWeight: Joi.number().required().messages({
-    "number.base": "Total weight must be a valid number",
-    "any.required": "Total weight is required",
+  // Weight optional hai, 0 / khali / null allowed
+  totalWeight: Joi.number().min(0).allow(null, "").optional().messages({
+    "number.base": "Weight must be a valid number",
+    "number.min": "Weight cannot be negative",
   }),
 
   status: Joi.string().valid("active", "inactive").required().messages({
@@ -75,40 +81,43 @@ const updateCreateMaster = Joi.object().keys({
     "any.required": "Description is required",
   }),
 
-  actualItem: Joi.array()
-    .items(
-      Joi.object({
-        id: Joi.string().trim().required().messages({
-          "string.empty": "Actual item id is required",
-          "any.required": "Actual item id is required",
-        }),
-        name: Joi.string().trim().required().messages({
-          "string.empty": "Actual item name is required",
-          "any.required": "Actual item name is required",
-        }),
-        weight: Joi.number().allow(null, "").min(0).messages({
-          "number.base": "Actual item weight must be a number",
-        }),
-      }),
-    )
-    .min(1)
-    .required()
-    .messages({
-      "array.base": "Actual item must be an array",
-      "array.min": "At least one actual item is required",
-      "any.required": "Actual item is required",
-    }),
+  // Actual Item hidden
+  // actualItem: Joi.array()
+  //   .items(
+  //     Joi.object({
+  //       id: Joi.string().trim().required().messages({
+  //         "string.empty": "Actual item id is required",
+  //         "any.required": "Actual item id is required",
+  //       }),
+  //       name: Joi.string().trim().required().messages({
+  //         "string.empty": "Actual item name is required",
+  //         "any.required": "Actual item name is required",
+  //       }),
+  //       weight: Joi.number().allow(null, "").min(0).messages({
+  //         "number.base": "Actual item weight must be a number",
+  //       }),
+  //     }),
+  //   )
+  //   .min(1)
+  //   .required()
+  //   .messages({
+  //     "array.base": "Actual item must be an array",
+  //     "array.min": "At least one actual item is required",
+  //     "any.required": "Actual item is required",
+  //   }),
+
+  // Frontend abhi bhi actualItem: [] bhej raha hai, isliye optional allow rakha
+  actualItem: Joi.array().items(Joi.any()).allow(null).optional(),
 
   code: Joi.string().trim().required().messages({
     "string.empty": "Code is required",
     "any.required": "Code is required",
   }),
 
-  // 0 is allowed
-  totalWeight: Joi.number().min(0).required().messages({
-    "number.base": "Total weight must be a valid number",
-    "number.min": "Total weight cannot be negative",
-    "any.required": "Total weight is required",
+  // Weight optional hai, 0 / khali / null allowed
+  totalWeight: Joi.number().min(0).allow(null, "").optional().messages({
+    "number.base": "Weight must be a valid number",
+    "number.min": "Weight cannot be negative",
   }),
 
   status: Joi.string().valid("active", "inactive").required().messages({
