@@ -25,7 +25,11 @@ module.exports = (sequelize) => {
     bloodGroup: { type: DataTypes.STRING(10), allowNull: true, field: "bloodGroup" },
     personalMobileNo: { type: DataTypes.STRING(30), allowNull: true, field: "personalMobileNo" },
     personalEmail: { type: DataTypes.STRING(200), allowNull: true, field: "personalEmail" },
-
+// ---- Nominee Information ----
+nomineeName: { type: DataTypes.STRING(150), allowNull: true, field: "nomineeName" },
+nomineeMobile: { type: DataTypes.STRING(15), allowNull: true, field: "nomineeMobile" },
+nomineeEmail: { type: DataTypes.STRING(200), allowNull: true, field: "nomineeEmail" },
+nomineeAddress: { type: DataTypes.TEXT, allowNull: true, field: "nomineeAddress" },
     // ---- Identity & KYC ----
     employeePhoto: { type: DataTypes.TEXT, allowNull: true, field: "employeePhoto" },
     aadharNumber: { type: DataTypes.STRING(50), allowNull: true, field: "aadharNumber" },
@@ -64,7 +68,15 @@ module.exports = (sequelize) => {
     branchLocation: { type: DataTypes.STRING(150), allowNull: true, field: "branchLocation" },
     employeeStatus: { type: DataTypes.STRING(30), allowNull: true, field: "employeeStatus" },
     noticePeriod: { type: DataTypes.STRING(50), allowNull: true, field: "noticePeriod" },
+    // ---- Bank Details ----
+    bankHolderName: { type: DataTypes.STRING(150), allowNull: true, field: "bankHolderName" },
+    bankName: { type: DataTypes.STRING(150), allowNull: true, field: "bankName" },
+    bankAccountNo: { type: DataTypes.STRING(30), allowNull: true, field: "bankAccountNo" },
+    ifscCode: { type: DataTypes.STRING(20), allowNull: true, field: "ifscCode" },
+    bankBranchName: { type: DataTypes.STRING(150), allowNull: true, field: "bankBranchName" },
 
+    // ---- Assets (comma separated itemIds) ----
+    assetItemIds: { type: DataTypes.TEXT, allowNull: true, field: "assetItemIds" },
     // ---- Work Information ----
     workingDays: { type: DataTypes.STRING(200), allowNull: true, field: "workingDays" },
     weeklyOff: { type: DataTypes.STRING(30), allowNull: true, field: "weeklyOff" },

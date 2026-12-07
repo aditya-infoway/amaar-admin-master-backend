@@ -20,6 +20,9 @@ const uploadedPath = (files, key) =>
 
 const isTrue = (v) => v === true || v === "true";
 
+// IFSC hamesha uppercase me save
+const cleanIfsc = (v) => (v ? String(v).trim().toUpperCase() : null);
+
 // master employee ke fields (register row ke saath merge hote hain)
 const MASTER_FIELDS = [
   "employeeId",
@@ -49,6 +52,11 @@ const REGISTER_FIELDS = [
   "bloodGroup",
   "personalMobileNo",
   "personalEmail",
+  // Nominee Information
+  "nomineeName",
+  "nomineeMobile",
+  "nomineeEmail",
+  "nomineeAddress",
   "employeePhoto",
   "aadharNumber",
   "aadharCardUpload",
@@ -75,6 +83,15 @@ const REGISTER_FIELDS = [
   "branchLocation",
   "employeeStatus",
   "noticePeriod",
+  // Bank Details
+  "bankHolderName",
+  "bankName",
+  "bankAccountNo",
+  "ifscCode",
+  "bankBranchName",
+  // Assets
+  "assetItemIds",
+  // Work Information
   "workingDays",
   "weeklyOff",
   "workingHoursFrom",
@@ -235,6 +252,7 @@ const getUnregisteredEmployeeList = async (req, res) => {
         "email",
         "department",
         "branch",
+        "interviewId",
       ],
       [["employeeId", "DESC"]],
     );
@@ -253,9 +271,39 @@ const getUnregisteredEmployeeList = async (req, res) => {
       .map(plain)
       .filter((e) => !registeredIds.has(String(e.employeeId)));
 
+    // interview se address / country / state / city
+    const interviewIds = [
+      ...new Set(list.map((e) => Number(e.interviewId)).filter((n) => n > 0)),
+    ];
+
+    let interviewMap = {};
+    if (interviewIds.length > 0) {
+      const interviews = await selectWithJoins(
+        "employeeinterview",
+        [],
+        { employeeInterviewId: interviewIds, companyId, delete: 0 },
+        ["employeeInterviewId", "address", "country", "state", "city"],
+      );
+      interviewMap = (interviews || []).map(plain).reduce((acc, row) => {
+        acc[String(row.employeeInterviewId)] = row;
+        return acc;
+      }, {});
+    }
+
+    const data = list.map((e) => {
+      const iv = interviewMap[String(e.interviewId)] || {};
+      return {
+        ...e,
+        address: iv.address || "",
+        country: iv.country || "",
+        state: iv.state || "",
+        city: iv.city || "",
+      };
+    });
+
     return successResponse(
       res,
-      list,
+      data,
       "Unregistered employee list fetched successfully",
     );
   } catch (error) {
@@ -349,7 +397,13 @@ const registerEmployee = async (req, res) => {
       bloodGroup: body.bloodGroup || null,
       personalMobileNo: String(body.personalMobileNo).trim(),
       personalEmail: body.personalEmail || null,
-
+      // ---- Nominee Information ----
+      nomineeName: body.nomineeName ? String(body.nomineeName).trim() : null,
+      nomineeMobile: body.nomineeMobile ? String(body.nomineeMobile).trim() : null,
+      nomineeEmail: body.nomineeEmail
+        ? String(body.nomineeEmail).trim().toLowerCase()
+        : null,
+      nomineeAddress: body.nomineeAddress ? String(body.nomineeAddress).trim() : null,
       employeePhoto,
       aadharNumber: body.aadharNumber || null,
       aadharCardUpload,
@@ -379,6 +433,16 @@ const registerEmployee = async (req, res) => {
       branchLocation: body.branchLocation || null,
       employeeStatus: body.employeeStatus,
       noticePeriod: body.noticePeriod || null,
+
+      // ---- Bank Details ----
+      bankHolderName: body.bankHolderName || null,
+      bankName: body.bankName || null,
+      bankAccountNo: body.bankAccountNo || null,
+      ifscCode: cleanIfsc(body.ifscCode),
+      bankBranchName: body.bankBranchName || null,
+
+      // ---- Assets (comma separated itemIds) ----
+      assetItemIds: body.assetItemIds || null,
 
       workingDays: body.workingDays || null,
       weeklyOff: body.weeklyOff || null,
@@ -559,7 +623,32 @@ const updateRegisteredEmployee = async (req, res) => {
         personalEmail: body.personalEmail
           ? String(body.personalEmail).trim().toLowerCase()
           : null,
-
+        // ---- Nominee Information ----
+        // field bheja hi na ho (purana edit form) to purani value rakho
+        nomineeName:
+          body.nomineeName !== undefined
+            ? body.nomineeName
+              ? String(body.nomineeName).trim()
+              : null
+            : existing.nomineeName || null,
+        nomineeMobile:
+          body.nomineeMobile !== undefined
+            ? body.nomineeMobile
+              ? String(body.nomineeMobile).trim()
+              : null
+            : existing.nomineeMobile || null,
+        nomineeEmail:
+          body.nomineeEmail !== undefined
+            ? body.nomineeEmail
+              ? String(body.nomineeEmail).trim().toLowerCase()
+              : null
+            : existing.nomineeEmail || null,
+        nomineeAddress:
+          body.nomineeAddress !== undefined
+            ? body.nomineeAddress
+              ? String(body.nomineeAddress).trim()
+              : null
+            : existing.nomineeAddress || null,
         employeePhoto,
         aadharNumber: body.aadharNumber || null,
         aadharCardUpload,
@@ -599,6 +688,35 @@ const updateRegisteredEmployee = async (req, res) => {
         branchLocation: body.branchLocation || null,
         employeeStatus: body.employeeStatus || null,
         noticePeriod: body.noticePeriod || null,
+
+        // ---- Bank Details ----
+        // field bheja hi na ho (purana edit form) to purani value rakho
+        bankHolderName:
+          body.bankHolderName !== undefined
+            ? body.bankHolderName || null
+            : existing.bankHolderName || null,
+        bankName:
+          body.bankName !== undefined
+            ? body.bankName || null
+            : existing.bankName || null,
+        bankAccountNo:
+          body.bankAccountNo !== undefined
+            ? body.bankAccountNo || null
+            : existing.bankAccountNo || null,
+        ifscCode:
+          body.ifscCode !== undefined
+            ? cleanIfsc(body.ifscCode)
+            : existing.ifscCode || null,
+        bankBranchName:
+          body.bankBranchName !== undefined
+            ? body.bankBranchName || null
+            : existing.bankBranchName || null,
+
+        // ---- Assets ----
+        assetItemIds:
+          body.assetItemIds !== undefined
+            ? body.assetItemIds || null
+            : existing.assetItemIds || null,
 
         workingDays: body.workingDays || existing.workingDays || null,
         weeklyOff: body.weeklyOff || existing.weeklyOff || null,

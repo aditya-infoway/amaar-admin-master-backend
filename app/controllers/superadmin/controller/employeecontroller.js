@@ -126,6 +126,7 @@ const createEmployee = async (req, res) => {
       alternateNumber,
       email,
       password,
+      interviewId,
       createdBy,
       createdType,
     } = req.body;
@@ -157,7 +158,9 @@ const createEmployee = async (req, res) => {
       );
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // password diya hi nahi to login nahi banega (password null)
+    const hashedPassword =
+      password && password.trim() ? await bcrypt.hash(password.trim(), 10) : null;
     const token = crypto.randomBytes(30).toString("hex");
 
     const payload = {
@@ -172,6 +175,7 @@ const createEmployee = async (req, res) => {
       alternateNumber: alternateNumber ? alternateNumber.trim() : null,
       email: email.trim().toLowerCase(),
       password: hashedPassword,
+      interviewId: toIdOrNull(interviewId),
       token,
       status: "ACTIVE",
       accountId:
@@ -184,7 +188,14 @@ const createEmployee = async (req, res) => {
     };
 
     const employee = await saveModel("employee", payload);
-
+    // interview ko Joined mark karo
+    if (interviewId) {
+      await updateModelHelper(
+        "employeeinterview",
+        { status: "joined", updated: new Date() },
+        { employeeInterviewId: Number(interviewId), companyId },
+      );
+    }
     const responseData = {
       employeeId: employee.employeeId,
       employeeName: employee.employeeName,
@@ -566,20 +577,20 @@ const getAssignableContractors = async (req, res) => {
 
     const processRows = processIds.length
       ? await selectWithJoins(
-          "main_process_detail",
-          [],
-          { processId: processIds, companyId, delete: 0 },
-          ["processId", "processName"],
-        )
+        "main_process_detail",
+        [],
+        { processId: processIds, companyId, delete: 0 },
+        ["processId", "processName"],
+      )
       : [];
 
     const subRows = subIds.length
       ? await selectWithJoins(
-          "sub_process",
-          [],
-          { subProcessId: subIds, delete: 0 },
-          ["subProcessId", "subProcessName"],
-        )
+        "sub_process",
+        [],
+        { subProcessId: subIds, delete: 0 },
+        ["subProcessId", "subProcessName"],
+      )
       : [];
 
     const processName = new Map(

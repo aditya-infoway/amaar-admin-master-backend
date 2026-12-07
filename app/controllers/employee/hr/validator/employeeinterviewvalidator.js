@@ -1,6 +1,6 @@
 const Joi = require("joi");
 
-const STATUS_VALUES = ["pending", "selected", "rejected", "on_hold"];
+const STATUS_VALUES = ["pending", "selected", "rejected", "on_hold", "joined"];
 
 const commonFields = {
   employeeName: Joi.string().trim().required().messages({

@@ -118,6 +118,9 @@ const employeeLogin = async (req, res) => {
     }
 
     // ---- Step 2: password check ----
+     if (!employee.password) {
+      return requiredmessage(res, "Login is not enabled for this employee.");
+    }
     const isPasswordValid = await bcrypt.compare(password, employee.password);
     if (!isPasswordValid) {
       return requiredmessage(res, "Invalid Email or Password");
