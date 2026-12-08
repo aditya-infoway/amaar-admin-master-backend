@@ -33,6 +33,20 @@ const commonFields = {
     "string.email": "Enter a valid email",
   }),
 
+  // ---- Nominee Information (update me optional, register me neeche required kiye hain) ----
+  nomineeName: Joi.string().trim().allow("", null),
+  nomineeMobile: Joi.string()
+    .trim()
+    .pattern(/^[0-9]{10}$/)
+    .allow("", null)
+    .messages({
+      "string.pattern.base": "Nominee mobile number must be 10 digits",
+    }),
+  nomineeEmail: Joi.string().trim().email().allow("", null).messages({
+    "string.email": "Enter a valid nominee email",
+  }),
+  nomineeAddress: Joi.string().trim().allow("", null),
+
   aadharNumber: Joi.string().trim().allow("", null),
   drivingLicenceNumber: Joi.string().trim().allow("", null),
   panNumber: Joi.string().trim().allow("", null),
@@ -78,6 +92,28 @@ const commonFields = {
   }),
   noticePeriod: Joi.string().trim().allow("", null),
 
+  // ---- Bank Details (update me optional, register me neeche required kiye hain) ----
+  bankHolderName: Joi.string().trim().allow("", null),
+  bankName: Joi.string().trim().allow("", null),
+  bankAccountNo: Joi.string()
+    .trim()
+    .pattern(/^[0-9]{9,18}$/)
+    .allow("", null)
+    .messages({
+      "string.pattern.base": "Account number must be 9 to 18 digits",
+    }),
+  ifscCode: Joi.string()
+    .trim()
+    .pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+    .allow("", null)
+    .messages({
+      "string.pattern.base": "Enter a valid IFSC code (e.g. SBIN0001234)",
+    }),
+  bankBranchName: Joi.string().trim().allow("", null),
+
+  // ---- Assets (comma separated itemIds, jaise "1,5,9") ----
+  assetItemIds: Joi.string().trim().allow("", null),
+
   workingDays: Joi.string().trim().required().messages({
     "string.empty": "Working days are required",
   }),
@@ -106,6 +142,45 @@ const registerEmployee = Joi.object().keys({
     "any.required": "Financial year is required",
   }),
   ...commonFields,
+
+  // register me account number aur IFSC required (spread ke baad, isliye override hote hain)
+  bankAccountNo: Joi.string()
+    .trim()
+    .pattern(/^[0-9]{9,18}$/)
+    .required()
+    .messages({
+      "string.empty": "Account number is required",
+      "any.required": "Account number is required",
+      "string.pattern.base": "Account number must be 9 to 18 digits",
+    }),
+  ifscCode: Joi.string()
+    .trim()
+    .pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+    .required()
+    .messages({
+      "string.empty": "IFSC code is required",
+      "any.required": "IFSC code is required",
+      "string.pattern.base": "Enter a valid IFSC code (e.g. SBIN0001234)",
+    }),
+
+  // register me nominee name, mobile aur address required (email optional rahega)
+  nomineeName: Joi.string().trim().required().messages({
+    "string.empty": "Nominee name is required",
+    "any.required": "Nominee name is required",
+  }),
+  nomineeMobile: Joi.string()
+    .trim()
+    .pattern(/^[0-9]{10}$/)
+    .required()
+    .messages({
+      "string.empty": "Nominee mobile number is required",
+      "any.required": "Nominee mobile number is required",
+      "string.pattern.base": "Nominee mobile number must be 10 digits",
+    }),
+  nomineeAddress: Joi.string().trim().required().messages({
+    "string.empty": "Nominee address is required",
+    "any.required": "Nominee address is required",
+  }),
 });
 
 // ---------------- UPDATE ----------------

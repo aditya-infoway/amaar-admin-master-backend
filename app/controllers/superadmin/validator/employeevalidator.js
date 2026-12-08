@@ -55,10 +55,10 @@ roleId: Joi.when("department", {
     "string.empty": "Email is required",
     "string.email": "Enter a valid email",
   }),
-  password: Joi.string().trim().min(6).required().messages({
-    "string.empty": "Password is required",
-    "string.min": "Password must be at least 6 characters",
-  }),
+ password: Joi.string().trim().min(6).allow("", null).optional().messages({
+  "string.min": "Password must be at least 6 characters",
+}),
+interviewId: Joi.number().allow("", null).optional(),
   createdBy: Joi.number().required().messages({
     "number.base": "createdBy is required",
     "any.required": "createdBy is required",

@@ -46,9 +46,12 @@ module.exports = (app) => {
     require("./itemcategorystage.routes")(app);
     require("./salesregister.routes")(app);
     require("./bodyregister.routes")(app);
-    require("./mainprocess.routes")(app);  
+    require("./mainprocess.routes")(app);
     require("./subprocess.routes")(app);
     require("./subgroup.routes")(app);
     require("./modelprice.routes")(app);
     require("./uom.routes")(app);
+    require("./Rfq.routes")(app);
+    require("./rfqPublic.routes")(app);
+    require("./receivedquotation.route")(app);
 };

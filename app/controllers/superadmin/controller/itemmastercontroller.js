@@ -2052,7 +2052,45 @@ const getFinishedGoodsItemList = async (req, res) => {
     return errorResponse(res, error.message || "Failed to fetch Finished Goods items.", 500);
   }
 };
+// ---------------- ASSET ITEMS LIST (category = Asset) ----------------
+const getAssetItemList = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
+    // "Asset" category (case / spacing insensitive)
+    const categories = await selectWithJoins(
+      "itemcategory",
+      [],
+      { companyId, delete: 0 },
+      ["itemCategoryId", "categoryName"]
+    );
+
+    const assetCategory = (categories || []).find(
+      (c) =>
+        String(c.categoryName || "").trim().replace(/\s+/g, " ").toLowerCase() === "asset"
+    );
+
+    if (!assetCategory) {
+      return successResponse(res, [], "Asset category not found.");
+    }
+
+    const items = await selectWithJoins(
+      "itemmaster",
+      [],
+      { companyId, itemCategoryId: assetCategory.itemCategoryId, delete: 0, status: "active" },
+      ["itemId", "itemCode", "itemName", "shortName", "unit", "status"],
+      [["itemName", "ASC"]]
+    );
+
+    const data = (items || []).map((row) => (row.toJSON ? row.toJSON() : row));
+
+    return successResponse(res, data, "Asset items fetched successfully.");
+  } catch (error) {
+    console.error("getAssetItemList error:", error);
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getNextBarcode,
   getNextItemCode,
@@ -2070,4 +2108,5 @@ module.exports = {
   getItemImportTemplateLists,
   bulkImportItemMaster,
   getFinishedGoodsItemList,
+  getAssetItemList
 };

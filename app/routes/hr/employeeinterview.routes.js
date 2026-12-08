@@ -53,7 +53,7 @@ module.exports = (app) => {
     validate(employeeInterviewValidation.deleteEmployeeInterview),
     employeeInterview.deleteEmployeeInterview,
   );
-
+routes.get("/selected-list", employeeInterview.getSelectedInterviewList);
   // /:id hamesha last me
   routes.get("/:id", employeeInterview.getEmployeeInterviewById);
 

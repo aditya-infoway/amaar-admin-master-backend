@@ -232,7 +232,7 @@ const getIndentList = async (req, res) => {
     if (!companyId)
       return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId } = req.query;
+      const { financialYearId } = req.query;
     const where = { companyId, delete: 0 };
     if (financialYearId) where.financialYearId = financialYearId;
 
@@ -338,13 +338,64 @@ const getIndentById = async (req, res) => {
 
 
 // ---------------- GET INDENTS FOR PO DROPDOWN ----------------
+
+// const getIndentsForPO = async (req, res) => {
+//   try {
+//     const companyId = req.companyId;
+//     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+//     const { financialYearId } = req.query;
+//     const where = { companyId, delete: 0 };
+//     if (financialYearId) where.financialYearId = financialYearId;
+
+//     const indents = await selectWithJoins(
+//       "indent",
+//       [],
+//       where,
+//       ["indentId", "indentNo", "workOrderId", "modelName", "created"],
+//       [["indentId", "DESC"]]
+//     );
+
+//     if (!indents.length)
+//       return successResponse(res, [], "Indents fetched successfully");
+
+//     // NEW: indentIds jinke liye already PO ban chuka hai, unhe exclude karo
+//     const indentIds = indents.map((i) => i.indentId);
+//     const usedIndents = await selectWithJoins(
+//       "purchaseorder",
+//       [],
+//       { companyId, indentId: indentIds, delete: 0 },
+//       ["indentId"],
+//     );
+//     const usedIndentIdSet = new Set(
+//       usedIndents.map((p) => p.indentId).filter(Boolean),
+//     );
+
+//     const data = indents
+//       .filter((i) => !usedIndentIdSet.has(i.indentId)) // NEW: PO-consumed indent hide
+//       .map((i) => ({
+//         id: i.indentId,
+//         indentId: i.indentId,
+//         indentNo: i.indentNo,
+//         label: i.indentNo,
+//         modelName: i.modelName || "",
+//       }));
+
+//     return successResponse(res, data, "Indents fetched successfully");
+//   } catch (error) {
+//     return errorResponse(res, error.message || "Something Went Wrong", error);
+//   }
+// };
+
+
 // ---------------- GET INDENTS FOR PO DROPDOWN ----------------
 const getIndentsForPO = async (req, res) => {
   try {
     const companyId = req.companyId;
-    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+    if (!companyId)
+      return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId } = req.query;
+ const { financialYearId, forRfq } = req.query;
     const where = { companyId, delete: 0 };
     if (financialYearId) where.financialYearId = financialYearId;
 
@@ -352,14 +403,14 @@ const getIndentsForPO = async (req, res) => {
       "indent",
       [],
       where,
-      ["indentId", "indentNo", "workOrderId", "modelName", "created"],
-      [["indentId", "DESC"]]
+      ["indentId", "indentNo", "workOrderId", "modelName", "created", "createdBy"],
+      [["indentId", "DESC"]],
     );
 
     if (!indents.length)
       return successResponse(res, [], "Indents fetched successfully");
 
-    // NEW: indentIds jinke liye already PO ban chuka hai, unhe exclude karo
+    // PO ban chuke indents exclude karo
     const indentIds = indents.map((i) => i.indentId);
     const usedIndents = await selectWithJoins(
       "purchaseorder",
@@ -371,21 +422,64 @@ const getIndentsForPO = async (req, res) => {
       usedIndents.map((p) => p.indentId).filter(Boolean),
     );
 
-    const data = indents
-      .filter((i) => !usedIndentIdSet.has(i.indentId)) // NEW: PO-consumed indent hide
-      .map((i) => ({
+    // RFQ ban chuke indents hide karo (sirf Create RFQ page par, forRfq=true ke saath)
+    let rfqIndentIdSet = new Set();
+    if (forRfq === "true") {
+      const usedInRfq = await selectWithJoins(
+        "rfq",
+        [],
+        { companyId, indentId: indentIds, delete: 0 },
+        ["indentId"],
+      );
+      rfqIndentIdSet = new Set(
+        usedInRfq.map((r) => r.indentId).filter(Boolean),
+      );
+    }
+
+    const availableIndents = indents.filter(
+      (i) =>
+        !usedIndentIdSet.has(i.indentId) && !rfqIndentIdSet.has(i.indentId),
+    );
+
+    // ---- Work Order se customerName (party name) nikalo ----
+    const workOrderIds = [
+      ...new Set(availableIndents.map((i) => i.workOrderId).filter(Boolean)),
+    ];
+
+    let woMap = new Map();
+    if (workOrderIds.length) {
+      const workOrders = await selectWithJoins(
+        "workorder",
+        [],
+        { workOrderId: workOrderIds, companyId, delete: 0 },
+        ["workOrderId", "workOrderNo", "customerName"],
+      );
+      woMap = new Map(workOrders.map((w) => [w.workOrderId, w]));
+    }
+
+    const data = availableIndents.map((i) => {
+      const wo = woMap.get(i.workOrderId);
+      return {
         id: i.indentId,
         indentId: i.indentId,
         indentNo: i.indentNo,
         label: i.indentNo,
+        workOrderId: i.workOrderId,
+        workOrderNo: wo?.workOrderNo || "",
+        partyName: wo?.customerName || "",
         modelName: i.modelName || "",
-      }));
+        date: i.created,
+        createdBy: i.createdBy || "",
+      };
+    });
 
     return successResponse(res, data, "Indents fetched successfully");
   } catch (error) {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+
+
 
 module.exports = {
   getNextIndentNo,

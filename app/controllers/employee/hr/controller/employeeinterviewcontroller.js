@@ -239,11 +239,30 @@ const deleteEmployeeInterview = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- SELECTED LIST (employee create ke liye) ----------------
+const getSelectedInterviewList = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
+    const list = await selectWithJoins(
+      "employeeinterview",
+      [],
+      { companyId, delete: 0, status: "selected" },
+      INTERVIEW_FIELDS,
+      [["employeeInterviewId", "DESC"]],
+    );
+    const data = (list || []).map((row) => (row.toJSON ? row.toJSON() : row));
+    return successResponse(res, data, "Selected interviews fetched successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   createEmployeeInterview,
   getEmployeeInterviewList,
   getEmployeeInterviewById,
   updateEmployeeInterview,
   deleteEmployeeInterview,
+  getSelectedInterviewList,
 };

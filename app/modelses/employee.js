@@ -67,8 +67,13 @@ module.exports = (sequelize) => {
     },
     password: {
       type: DataTypes.STRING(255),
-      allowNull: false,
+      allowNull: true, // login nahi dena ho to null
       field: "password",
+    },
+    interviewId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "interviewId",
     },
     token: {
       type: DataTypes.STRING(255),
