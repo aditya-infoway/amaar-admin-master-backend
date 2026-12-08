@@ -95,6 +95,9 @@ db.modelpriceitem = require("./modelpriceitem.js")(sequelize);
 db.uom = require("./uom.js")(sequelize, Sequelize);
 db.employeeregister = require("./employeeregister.js")(sequelize, Sequelize);
 db.employeeinterview = require("./employeeinterview.js")(sequelize, Sequelize);
+db.rfq = require("./rfq.js")(sequelize, Sequelize);
+db.rfqsupplier = require("./rfqsupplier.js")(sequelize, Sequelize);
+db.rfqitem = require("./rfqitem.js")(sequelize, Sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
