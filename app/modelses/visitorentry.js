@@ -10,7 +10,8 @@ module.exports = sequelize => {
     },
     companyId: { type: DataTypes.INTEGER, allowNull: false, field: "companyId" },
     visitorId: { type: DataTypes.STRING(30), allowNull: false, field: "visitorId" },
-
+financialYearId: { type: DataTypes.INTEGER, allowNull: true, field: "financialYearId" },
+entryNo: { type: DataTypes.STRING(50), allowNull: true, field: "entryNo" },
     // Personal Details
     fullName: { type: DataTypes.STRING(100), allowNull: false, field: "fullName" },
     gender: { type: DataTypes.STRING(20), allowNull: true, field: "gender" },

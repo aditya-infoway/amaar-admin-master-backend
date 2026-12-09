@@ -8,6 +8,8 @@ const {
   selectWithJoins,
   toFullUrl,
 } = require("../../../../helper/index.js");
+const { getFinancialYearById } = require("../../../../helper/financialYear.js");
+const { generateGateEntryNo } = require("../../../../helper/gateEntryNo.js");
 
 // multer se aayi file ka relative path banane ke liye
 const getFilePath = (files, field) => {
@@ -19,7 +21,7 @@ const getFilePath = (files, field) => {
   return null;
 };
 
-// ===== YE FUNCTION EK ROW ke saare photo fields ko full URL me convert karta hai =====
+// ===== ek row ke saare photo fields ko full URL me convert karta hai =====
 const mapPhotoUrls = (row) => ({
   ...row,
   driverPhoto: toFullUrl(row.driverPhoto),
@@ -29,6 +31,52 @@ const mapPhotoUrls = (row) => ({
   exitPhotoFront: toFullUrl(row.exitPhotoFront),
   exitPhotoBack: toFullUrl(row.exitPhotoBack),
 });
+
+// ===== Ek unique Entry No generate karo (collision pe retry) =====
+const generateUniqueEntryNo = async (companyId, financialYearId) => {
+  return generateGateEntryNo(companyId, financialYearId);
+};
+
+// ---------------- NEXT ENTRY NO (form pe preview ke liye) ----------------
+const getNextVehicleEntryNo = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    const { financialYearId } = req.query;
+
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+    if (!financialYearId) {
+      return errorResponse(
+        res,
+        "Financial Year not found. Please select a company year.",
+      );
+    }
+
+    const fy = await getFinancialYearById(financialYearId, companyId);
+    if (!fy) return errorResponse(res, "Invalid Financial Year.");
+
+    const generated = await generateUniqueEntryNo(companyId, fy.financialYearId);
+    if (!generated) {
+      return errorResponse(
+        res,
+        "Could not generate a unique Entry number. Please try again.",
+      );
+    }
+
+    return successResponse(
+      res,
+      {
+        entryNo: generated.entryNo,
+        fyLabel: generated.fyLabel,
+        financialYearId: fy.financialYearId,
+      },
+      "Entry number generated successfully",
+    );
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 
 // ---------------- CREATE ----------------
 const createVehicleEntry = async (req, res) => {
@@ -40,6 +88,7 @@ const createVehicleEntry = async (req, res) => {
     }
 
     const {
+      financialYearId,
       entryDate,
       entryTime,
       vehicleType,
@@ -55,19 +104,43 @@ const createVehicleEntry = async (req, res) => {
       status,
     } = req.body;
 
+    if (!financialYearId) {
+      return errorResponse(
+        res,
+        "Financial Year not found. Please select a company year.",
+      );
+    }
+
+    const fy = await getFinancialYearById(financialYearId, companyId);
+    if (!fy) return errorResponse(res, "Invalid Financial Year.");
+
     const alreadyIn = await selectWithJoins(
       "vehicleentry",
       [],
       { vehicleNumber: vehicleNumber.trim(), companyId, status: "IN", delete: 0 },
-      ["vehicleEntryId"]
+      ["vehicleEntryId"],
     );
 
     if (alreadyIn.length > 0) {
-      return errorResponse(res, "This vehicle is already marked IN. Please mark exit first.");
+      return errorResponse(
+        res,
+        "This vehicle is already marked IN. Please mark exit first.",
+      );
+    }
+
+    // ===== save ke time hi final number generate hota hai =====
+    const generated = await generateUniqueEntryNo(companyId, fy.financialYearId);
+    if (!generated) {
+      return errorResponse(
+        res,
+        "Could not generate a unique Entry number. Please try again.",
+      );
     }
 
     const payload = {
       companyId,
+      financialYearId: fy.financialYearId,
+      entryNo: generated.entryNo,
       entryDate,
       entryTime,
       vehicleType,
@@ -92,40 +165,56 @@ const createVehicleEntry = async (req, res) => {
 
     const entry = await saveModel("vehicleentry", payload);
 
-    // ===== response me full URL bhejo, DB me relative hi rahega =====
-    return successResponse(res, mapPhotoUrls(entry), "Vehicle entry created successfully");
+    return successResponse(
+      res,
+      mapPhotoUrls(entry),
+      "Vehicle entry created successfully",
+    );
   } catch (error) {
+    if (error?.name === "SequelizeUniqueConstraintError") {
+      return errorResponse(res, "This Entry number already exists.");
+    }
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+
+const ENTRY_COLUMNS = [
+  "vehicleEntryId", "companyId", "financialYearId", "entryNo",
+  "entryDate", "entryTime", "vehicleType",
+  "vehicleNumber", "vehicleBrand", "driverName", "mobileNumber", "company",
+  "purpose", "employeeToMeet", "gateNumber", "vehicleCondition", "status",
+  "driverPhoto", "rcPhoto", "vehiclePhotoFront", "vehiclePhotoBack",
+  "exitTime", "exitVehicleCondition", "conditionChangedAtExit",
+  "exitPhotoFront", "exitPhotoBack",
+];
 
 // ---------------- LIST ----------------
 const getVehicleEntryList = async (req, res) => {
   try {
     const companyId = req.companyId;
-    const employeeId = req.employeeId;
-    
+
     if (!companyId) {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
 
+    const { financialYearId } = req.query;
+
+    const where = { companyId, delete: 0 };
+    if (financialYearId) where.financialYearId = financialYearId;
+
     const list = await selectWithJoins(
       "vehicleentry",
       [],
-      { companyId, delete: 0 },
-      [
-        "vehicleEntryId", "companyId", "entryDate", "entryTime", "vehicleType",
-        "vehicleNumber", "vehicleBrand", "driverName", "mobileNumber", "company",
-        "purpose", "employeeToMeet", "gateNumber", "vehicleCondition", "status",
-        "driverPhoto", "rcPhoto", "vehiclePhotoFront", "vehiclePhotoBack",
-        "exitTime", "exitVehicleCondition", "conditionChangedAtExit",
-        "exitPhotoFront", "exitPhotoBack",
-      ],
-      [["vehicleEntryId", "DESC"]]
+      where,
+      ENTRY_COLUMNS,
+      [["vehicleEntryId", "DESC"]],
     );
 
-    // ===== har row ke photo fields ko full URL me map karo =====
-    return successResponse(res, list.map(mapPhotoUrls), "Vehicle entry list fetched successfully");
+    return successResponse(
+      res,
+      list.map(mapPhotoUrls),
+      "Vehicle entry list fetched successfully",
+    );
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
   }
@@ -145,28 +234,25 @@ const getVehicleEntryById = async (req, res) => {
       "vehicleentry",
       [],
       { vehicleEntryId: id, companyId, delete: 0 },
-      [
-        "vehicleEntryId", "companyId", "entryDate", "entryTime", "vehicleType",
-        "vehicleNumber", "vehicleBrand", "driverName", "mobileNumber", "company",
-        "purpose", "employeeToMeet", "gateNumber", "vehicleCondition", "status",
-        "driverPhoto", "rcPhoto", "vehiclePhotoFront", "vehiclePhotoBack",
-        "exitTime", "exitVehicleCondition", "conditionChangedAtExit",
-        "exitPhotoFront", "exitPhotoBack",
-      ]
+      ENTRY_COLUMNS,
     );
 
     if (rows.length === 0) {
       return requiredmessage(res, "Vehicle entry not found");
     }
 
-    // ===== yahi wo response hai jo Edit page use karta hai — full URL yahan bhi chahiye =====
-    return successResponse(res, mapPhotoUrls(rows[0]), "Vehicle entry fetched successfully");
+    return successResponse(
+      res,
+      mapPhotoUrls(rows[0]),
+      "Vehicle entry fetched successfully",
+    );
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
 
 // ---------------- UPDATE (exit se pehle edit) ----------------
+// entryNo / financialYearId edit me change nahi hote.
 const updateVehicleEntry = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -195,7 +281,7 @@ const updateVehicleEntry = async (req, res) => {
       "vehicleentry",
       [],
       { vehicleEntryId, companyId, delete: 0 },
-      ["vehicleEntryId"]
+      ["vehicleEntryId"],
     );
 
     if (existing.length === 0) {
@@ -254,7 +340,7 @@ const exitVehicleEntry = async (req, res) => {
       "vehicleentry",
       [],
       { vehicleEntryId, companyId, delete: 0 },
-      ["vehicleEntryId", "status"]
+      ["vehicleEntryId", "status"],
     );
 
     if (existing.length === 0) {
@@ -271,7 +357,7 @@ const exitVehicleEntry = async (req, res) => {
     if (conditionChangedAtExit && (!exitPhotoFront || !exitPhotoBack)) {
       return errorResponse(
         res,
-        "Front and back exit photos are required when condition changed"
+        "Front and back exit photos are required when condition changed",
       );
     }
 
@@ -307,7 +393,7 @@ const deleteVehicleEntry = async (req, res) => {
       "vehicleentry",
       [],
       { vehicleEntryId, companyId, delete: 0 },
-      ["vehicleEntryId"]
+      ["vehicleEntryId"],
     );
 
     if (existing.length === 0) {
@@ -317,7 +403,7 @@ const deleteVehicleEntry = async (req, res) => {
     await updateModelHelper(
       "vehicleentry",
       { delete: 1, updated: new Date() },
-      { vehicleEntryId, companyId }
+      { vehicleEntryId, companyId },
     );
 
     return successResponse(res, {}, "Vehicle entry deleted successfully");
@@ -327,6 +413,7 @@ const deleteVehicleEntry = async (req, res) => {
 };
 
 module.exports = {
+  getNextVehicleEntryNo,
   createVehicleEntry,
   getVehicleEntryList,
   getVehicleEntryById,

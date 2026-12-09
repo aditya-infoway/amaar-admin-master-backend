@@ -9,7 +9,8 @@ const {
   getBlobTempPublicUrl,
   toFullUrl,
 } = require("../../../../helper/index.js");
-
+const { getFinancialYearById } = require("../../../../helper/financialYear.js");
+const { generateGateEntryNo } = require("../../../../helper/gateEntryNo.js");
 // multer se aayi file ka relative path banane ke liye
 const getFilePath = (files, field) => {
   if (files && files[field] && files[field][0]) {
@@ -33,9 +34,42 @@ const mapPhotoUrls = (row) => ({
   idBackPhoto: toFullUrl(row.idBackPhoto),
   visitorPhoto: toFullUrl(row.visitorPhoto),
 });
+// ---------------- NEXT ENTRY NO (form pe preview ke liye) ----------------
+const getNextVisitorEntryNo = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    const { financialYearId } = req.query;
 
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+    if (!financialYearId) {
+      return errorResponse(
+        res,
+        "Financial Year not found. Please select a company year.",
+      );
+    }
+
+    const fy = await getFinancialYearById(financialYearId, companyId);
+    if (!fy) return errorResponse(res, "Invalid Financial Year.");
+
+    const generated = await generateGateEntryNo(companyId, fy.financialYearId);
+
+    return successResponse(
+      res,
+      {
+        entryNo: generated.entryNo,
+        fyLabel: generated.fyLabel,
+        financialYearId: fy.financialYearId,
+      },
+      "Entry number generated successfully",
+    );
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 const SELECT_FIELDS = [
-  "visitorEntryId", "visitorId", "fullName", "gender", "mobileNumber", "email",
+  "visitorEntryId", "financialYearId", "entryNo", "visitorId", "fullName", "gender", "mobileNumber", "email",
   "company", "address", "country", "state", "city", "pincode",
   "idProofType", "idProofNumber", "idFrontPhoto", "idBackPhoto",
   "visitDate", "entryTime", "exitTime", "purpose", "department", "personToMeet",
@@ -58,6 +92,7 @@ const createVisitorEntry = async (req, res) => {
     }
 
     const {
+        financialYearId,
       visitorId, fullName, gender, mobileNumber, email, company, address,
       country, state, city, pincode, idProofType, idProofNumber,
       visitDate, entryTime, exitTime, purpose, department, personToMeet,
@@ -69,9 +104,12 @@ const createVisitorEntry = async (req, res) => {
 
     const visitorPhotoPath = getFilePath(req.files, "visitorPhoto");
     if (!visitorPhotoPath) {
-        return requiredmessage(res, "Visitor photo is required");
+      return requiredmessage(res, "Visitor photo is required");
     }
+    const fy = await getFinancialYearById(financialYearId, companyId);
+    if (!fy) return errorResponse(res, "Invalid Financial Year.");
 
+    const generated = await generateGateEntryNo(companyId, fy.financialYearId);
     // ---- Entry Time hi Check-in Time banega (visitDate + entryTime combine karke) ----
     let checkInTime = new Date().toISOString();
     if (visitDate && entryTime) {
@@ -120,6 +158,8 @@ const createVisitorEntry = async (req, res) => {
       laptop: laptop === true || laptop === "true",
       camera: camera === true || camera === "true",
       visitorPhoto: visitorPhotoPath,
+      financialYearId: fy.financialYearId,
+      entryNo: generated.entryNo,
       status: "IN",              // ✅ CHANGED — ab HOLD nahi, seedha IN
       otpVerified: true,         // ✅ CHANGED — wizard yaha OTP verify hone ke baad hi call karta hai
       checkInTime,                // ✅ CHANGED — Entry Time se banaya gaya check-in time
@@ -340,6 +380,7 @@ const deleteVisitorEntry = async (req, res) => {
 };
 
 module.exports = {
+  getNextVisitorEntryNo,
   createVisitorEntry,
   updateVisitorEntry,
   getVisitorEntryList,

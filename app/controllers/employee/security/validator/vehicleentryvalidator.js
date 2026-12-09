@@ -1,6 +1,13 @@
 const Joi = require("joi");
 
 const createVehicleEntry = Joi.object().keys({
+  // Financial Year (Entry No generate karne ke liye) - sirf create me required
+  financialYearId: Joi.number().integer().positive().required().messages({
+    "number.base": "Financial Year not found. Please select a company year.",
+    "number.integer": "Financial Year not found. Please select a company year.",
+    "number.positive": "Financial Year not found. Please select a company year.",
+    "any.required": "Financial Year not found. Please select a company year.",
+  }),
   entryDate: Joi.string().trim().required().messages({
     "string.empty": "Entry date is required",
   }),
@@ -43,10 +50,14 @@ const createVehicleEntry = Joi.object().keys({
 });
 
 const updateVehicleEntry = createVehicleEntry.keys({
+  // Edit me financialYearId / entryNo change nahi hote, isliye required nahi.
+  // Agar frontend bhej bhi de to reject na ho (controller ise ignore karta hai).
+  financialYearId: Joi.any().optional(),
+  entryNo: Joi.any().optional(),
+
   vehicleEntryId: Joi.number().required().messages({
     "number.base": "Vehicle entry id is required",
   }),
-  // ===== YE 4 LINES ADD KI HAIN =====
   // Edit mode me agar photo change nahi ki, to purani image ka URL/string
   // formData ke through body me text field ban ke aata hai (file nahi).
   // Controller isko use hi nahi karta (sirf req.files check karta hai),

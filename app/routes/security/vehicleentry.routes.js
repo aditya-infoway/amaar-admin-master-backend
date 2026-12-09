@@ -41,6 +41,10 @@ module.exports = (app) => {
     vehicleEntry.createVehicleEntry
   );
   routes.get("/list", vehicleEntry.getVehicleEntryList);
+
+  // /:id se PEHLE hona chahiye
+  routes.get("/next-no", vehicleEntry.getNextVehicleEntryNo);
+
   routes.get("/:id", vehicleEntry.getVehicleEntryById);
   routes.put(
     "/update",
