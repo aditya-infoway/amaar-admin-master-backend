@@ -93,6 +93,7 @@ const createVehicleEntry = async (req, res) => {
       entryTime,
       vehicleType,
       vehicleNumber,
+      chassisNumber,
       vehicleBrand,
       driverName,
       mobileNumber,
@@ -117,7 +118,7 @@ const createVehicleEntry = async (req, res) => {
     const alreadyIn = await selectWithJoins(
       "vehicleentry",
       [],
-      { vehicleNumber: vehicleNumber.trim(), companyId, status: "IN", delete: 0 },
+      { chassisNumber: chassisNumber.trim(), companyId, status: "IN", delete: 0 },
       ["vehicleEntryId"],
     );
 
@@ -144,7 +145,8 @@ const createVehicleEntry = async (req, res) => {
       entryDate,
       entryTime,
       vehicleType,
-      vehicleNumber: vehicleNumber.trim(),
+      vehicleNumber: vehicleNumber ? vehicleNumber.trim() : null,
+      chassisNumber: chassisNumber.trim(),
       vehicleBrand: vehicleBrand || null,
       driverName,
       mobileNumber,
@@ -181,7 +183,7 @@ const createVehicleEntry = async (req, res) => {
 const ENTRY_COLUMNS = [
   "vehicleEntryId", "companyId", "financialYearId", "entryNo",
   "entryDate", "entryTime", "vehicleType",
-  "vehicleNumber", "vehicleBrand", "driverName", "mobileNumber", "company",
+  "vehicleNumber", "chassisNumber", "vehicleBrand", "driverName", "mobileNumber", "company",
   "purpose", "employeeToMeet", "gateNumber", "vehicleCondition", "status",
   "driverPhoto", "rcPhoto", "vehiclePhotoFront", "vehiclePhotoBack",
   "exitTime", "exitVehicleCondition", "conditionChangedAtExit",
@@ -266,6 +268,7 @@ const updateVehicleEntry = async (req, res) => {
       entryTime,
       vehicleType,
       vehicleNumber,
+      chassisNumber,
       vehicleBrand,
       driverName,
       mobileNumber,
@@ -283,7 +286,15 @@ const updateVehicleEntry = async (req, res) => {
       { vehicleEntryId, companyId, delete: 0 },
       ["vehicleEntryId"],
     );
-
+    const dup = await selectWithJoins(
+      "vehicleentry",
+      [],
+      { chassisNumber: chassisNumber.trim(), companyId, status: "IN", delete: 0 },
+      ["vehicleEntryId"],
+    );
+    if (dup.some((d) => String(d.vehicleEntryId) !== String(vehicleEntryId))) {
+      return errorResponse(res, "This chassis number is already marked IN.");
+    }
     if (existing.length === 0) {
       return requiredmessage(res, "Vehicle entry not found");
     }
@@ -292,7 +303,8 @@ const updateVehicleEntry = async (req, res) => {
       entryDate,
       entryTime,
       vehicleType,
-      vehicleNumber: vehicleNumber.trim(),
+      vehicleNumber: vehicleNumber ? vehicleNumber.trim() : null,
+      chassisNumber: chassisNumber.trim(),
       vehicleBrand: vehicleBrand || null,
       driverName,
       mobileNumber,

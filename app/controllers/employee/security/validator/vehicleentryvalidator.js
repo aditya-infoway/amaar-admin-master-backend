@@ -17,14 +17,17 @@ const createVehicleEntry = Joi.object().keys({
   vehicleType: Joi.string().trim().required().messages({
     "string.empty": "Vehicle type is required",
   }),
-  vehicleNumber: Joi.string()
-    .trim()
-    .pattern(/^[A-Za-z0-9-]{4,15}$/)
-    .required()
-    .messages({
-      "string.empty": "Vehicle number is required",
-      "string.pattern.base": "Enter a valid vehicle number",
-    }),
+ vehicleNumber: Joi.string()
+  .trim()
+  .pattern(/^[A-Za-z0-9-]{4,15}$/)
+  .allow("", null)
+  .messages({
+    "string.pattern.base": "Enter a valid vehicle number",
+  }),
+chassisNumber: Joi.string().trim().required().messages({
+  "string.empty": "Chassis number is required",
+  "any.required": "Chassis number is required",
+}),
   vehicleBrand: Joi.string().trim().allow("", null),
   driverName: Joi.string().trim().required().messages({
     "string.empty": "Driver name is required",

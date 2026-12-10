@@ -106,6 +106,9 @@ db.inspection = require("./inspection.js")(sequelize, Sequelize);
 db.complaint = require("./complaint.js")(sequelize, Sequelize);
 db.jobcard = require("./jobcard.js")(sequelize, Sequelize);
 db.jobcardcomplaint = require("./jobcardcomplaint.js")(sequelize, Sequelize);
+db.partsissue = require("./partsissue")(sequelize);
+db.partsissueitem = require("./partsissueitem")(sequelize);
+db.partsissuemanager = require("./partsissuemanager")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

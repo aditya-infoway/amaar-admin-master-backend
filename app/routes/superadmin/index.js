@@ -60,4 +60,5 @@ module.exports = (app) => {
     require("./inspection.routes")(app);
     require("./complaint.routes")(app);
     require("./jobcard.routes")(app);
+    require("./partsissue.routes")(app);
 };
