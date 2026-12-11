@@ -1,6 +1,8 @@
 const { errorResponse } = require("../../helper/index.js");
 const partsIssue = require("../../controllers/superadmin/controller/partsIssueController.js");
 const partsIssueValidation = require("../../controllers/superadmin/validator/partsIssueValidator.js");
+const partsIssueLabour = require("../../controllers/superadmin/controller/partsIssueLabourController.js");
+const partsIssueLabourValidation = require("../../controllers/superadmin/validator/partsIssueLabourValidator.js");
 const { superAdminAuth } = require("../../helper/superAdminAuth.js");
 
 var routes = require("express").Router();
@@ -18,6 +20,12 @@ module.exports = (app) => {
   routes.get("/list", partsIssue.getPartsIssueList);
   routes.post("/create", validate(partsIssueValidation.createPartsIssue), partsIssue.createPartsIssue);
   routes.delete("/delete", partsIssue.deletePartsIssue);
+  routes.get("/labour/list", partsIssueLabour.getPartsIssueLabourList);
+    routes.post(
+    "/labour/create",
+    validate(partsIssueLabourValidation.createPartsIssueLabour),
+    partsIssueLabour.createPartsIssueLabour,
+  );
   routes.get("/:id", partsIssue.getPartsIssueById); // hamesha sabse last me
 
   app.use("/partsissue", routes);

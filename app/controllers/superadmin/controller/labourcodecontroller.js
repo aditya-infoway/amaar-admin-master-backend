@@ -57,8 +57,8 @@ const createLabourCode = async (req, res) => {
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
     const {
-      financialYearId, labourCode, labourName, labourCategory, department,
-      vehicleTypes, labourUnit, rateType, taxPercent, status, createdBy, createdType,
+      financialYearId, labourCode, labourName, hsnCode, labourCategory, department,
+      vehicleTypes, labourUnit, rateType,labourCharge, taxPercent, status, createdBy, createdType,
     } = req.body;
 
     const fy = await getFinancialYearById(financialYearId, companyId);
@@ -78,12 +78,14 @@ const createLabourCode = async (req, res) => {
           financialYearId: fy.financialYearId,
           labourId: billNo,
           labourCode: labourCode.trim(),
+          hsnCode: hsnCode.trim(),
           labourName: labourName.trim(),
           labourCategory,
           department,
           vehicleTypes,
           labourUnit,
           rateType,
+          labourCharge,
           taxPercent,
           status,
           createdBy: createdBy || null,
@@ -121,8 +123,8 @@ const getLabourCodeList = async (req, res) => {
       [],
       where,
       [
-        "labourCodeId", "labourId", "financialYearId", "labourCode", "labourName",
-        "labourCategory", "department", "vehicleTypes", "labourUnit", "rateType",
+        "labourCodeId", "labourId", "financialYearId", "labourCode", "labourName","hsnCode",
+        "labourCategory", "department", "vehicleTypes", "labourUnit", "rateType","labourCharge",
         "taxPercent", "status", "createdBy", "createdType", "created",
       ],
       [["labourCodeId", "DESC"]],
@@ -159,8 +161,8 @@ const updateLabourCode = async (req, res) => {
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
     const {
-      labourCodeId, labourCode, labourName, labourCategory, department,
-      vehicleTypes, labourUnit, rateType, taxPercent, status,
+      labourCodeId, labourCode, labourName,hsnCode,  labourCategory, department,
+      vehicleTypes, labourUnit, rateType,labourCharge, taxPercent, status,
     } = req.body;
 
     const row = await LabourCode.findOne({ where: { labourCodeId, companyId, delete: 0 } });
@@ -172,11 +174,13 @@ const updateLabourCode = async (req, res) => {
     await row.update({
       labourCode: labourCode.trim(),
       labourName: labourName.trim(),
+      hsnCode: hsnCode.trim(),
       labourCategory,
       department,
       vehicleTypes,
       labourUnit,
       rateType,
+      labourCharge,
       taxPercent,
       status,
       updated: new Date(),

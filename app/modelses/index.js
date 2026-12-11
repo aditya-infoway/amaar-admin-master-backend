@@ -109,6 +109,7 @@ db.jobcardcomplaint = require("./jobcardcomplaint.js")(sequelize, Sequelize);
 db.partsissue = require("./partsissue")(sequelize);
 db.partsissueitem = require("./partsissueitem")(sequelize);
 db.partsissuemanager = require("./partsissuemanager")(sequelize);
+db.partsissuelabour = require("./partsissuelabour.model")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 
