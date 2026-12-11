@@ -275,16 +275,16 @@ const getStockReportDetails = async (req, res) => {
     }
 
     // ---- ✅ NEW — Issue records (Outward) ----
-    const itemIssues = await selectWithJoins(
-      "itemissue", [],
-      { itemId, companyId, delete: 0 },
-      ["itemIssueId", "itemRequestId", "qty", "issuedTo", "billNo", "issueNo", "issueDate", "created"]
-    );
-    const itemReturns = await selectWithJoins(
-      "itemreturn", [],
-      { itemId, companyId, delete: 0 },
-      ["itemReturnId", "itemRequestId", "qty", "returnedBy", "returnNo", "returnDate", "created"]
-    );
+   const itemIssues = await selectWithJoins(
+  "itemissue", [],
+  { itemId, companyId, delete: 0 },
+  ["itemIssueId", "itemRequestId", "jobCardId", "qty", "issuedTo", "billNo", "issueNo", "issueDate", "created"]
+);
+const itemReturns = await selectWithJoins(
+  "itemreturn", [],
+  { itemId, companyId, delete: 0 },
+  ["itemReturnId", "itemRequestId", "jobCardId", "qty", "returnedBy", "returnNo", "returnDate", "created"]
+);
     const issuedEmployeeIds = [
       ...new Set([
         ...itemIssues.map((d) => d.issuedTo),
@@ -301,6 +301,20 @@ const getStockReportDetails = async (req, res) => {
     }
     // itemRequestId -> Sales Order ka Client Name
     const clientByReq = {};
+    // jobCardId -> Customer Name
+const partyByJobCard = {};
+const jobCardIds = [
+  ...new Set([...itemIssues, ...itemReturns].map((d) => d.jobCardId).filter(Boolean)),
+];
+if (jobCardIds.length) {
+  const jobCards = await selectWithJoins(
+    "jobcard", [], { jobCardId: jobCardIds, companyId, delete: 0 },
+    ["jobCardId", "jobCardNo", "customerName"]   // ⚠️ apne jobcard table ka customer column yahan likho
+  );
+  jobCards.forEach((j) => {
+    partyByJobCard[j.jobCardId] = j.customerName || j.jobCardNo || "";
+  });
+}
     const reqIds = [
       ...new Set([...itemIssues, ...itemReturns].map((d) => d.itemRequestId).filter(Boolean)),
     ];
@@ -342,6 +356,18 @@ const getStockReportDetails = async (req, res) => {
     // Sales (Sales Order etc.) - not built yet. When ready, push entries like:
     // { date, type: "Sales Order", partyName, voucherNo,
     //   qtyIn: 0, qtyOut: qty, reserve: qty, isSales: true, sortKey: date }
+       // Sales (Sales Order etc.) lines
+    const toTs = (v) => {
+      if (!v) return 0;
+      const t = new Date(v).getTime();
+      return isNaN(t) ? 0 : t;
+    };
+    const toDay = (v) => {
+      if (!v) return "";
+      const d = new Date(v);
+      return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-CA"); // YYYY-MM-DD
+    };
+
     const salesLines = await getSalesReservationLines(companyId, { itemId });
     const salesMovements = salesLines.map((s) => ({
       date: s.date,
@@ -352,7 +378,8 @@ const getStockReportDetails = async (req, res) => {
       qtyOut: 0,
       reserve: s.qty,
       isSales: true,
-      sortKey: s.sortKey,
+      day: toDay(s.date),
+      createdTs: toTs(s.created),
     }));
     const totalReserved = salesMovements.reduce((s, m) => s + m.reserve, 0);
 
@@ -365,19 +392,21 @@ const getStockReportDetails = async (req, res) => {
         qtyIn: Number(d.qty) || 0,
         qtyOut: 0,
         reserve: 0,
-        sortKey: purchaseMap[d.purchaseId]?.purchaseDate || d.created || "",
+        day: toDay(purchaseMap[d.purchaseId]?.purchaseDate || d.created),
+        createdTs: toTs(d.created),
       })),
       ...itemIssues.map((d) => {
         const dt = d.issueDate || d.created;
         return {
           date: dt,
           type: "Issue",
-          partyName: clientByReq[d.itemRequestId] || employeeMap[d.issuedTo] || "",
+        partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.issuedTo] || "",
           voucherNo: d.issueNo || d.billNo || "-",
           qtyIn: 0,
           qtyOut: Number(d.qty) || 0,
           reserve: 0,
-          sortKey: dt ? new Date(dt).toISOString() : "",
+          day: toDay(dt),
+          createdTs: toTs(d.created),
         };
       }),
       ...itemReturns.map((d) => {
@@ -385,16 +414,17 @@ const getStockReportDetails = async (req, res) => {
         return {
           date: dt,
           type: "Return",
-                  partyName: clientByReq[d.itemRequestId] || employeeMap[d.returnedBy] || "",
+         partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.returnedBy] || "",
           voucherNo: d.returnNo || "-",
-          qtyIn: Number(d.qty) || 0,   // return = stock IN
+          qtyIn: Number(d.qty) || 0, // return = stock IN
           qtyOut: 0,
           reserve: 0,
-          sortKey: dt ? new Date(dt).toISOString() : "",
+          day: toDay(dt),
+          createdTs: toTs(d.created),
         };
       }),
       ...salesMovements,
-    ].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey)));
+    ].sort((a, b) => a.day.localeCompare(b.day) || a.createdTs - b.createdTs);
 
     const rows = [
       {

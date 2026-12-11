@@ -496,6 +496,16 @@ const getItemMasterList = async (req, res) => {
       acc[String(s.subGroupId)] = s.subGroupName;
       return acc;
     }, {});
+     const locationRows = await selectWithJoins(
+      "location",
+      [],
+      { companyId, delete: 0 },
+      ["locationId", "locationName"]
+    );
+    const locationMap = (locationRows || []).reduce((acc, l) => {
+      acc[String(l.locationId)] = l.locationName;
+      return acc;
+    }, {});
     // createdBy me companyId ya employeeId store hota hai — name resolve karo
     const createdByIds = [
       ...new Set((list || []).map((row) => row.createdBy).filter(Boolean)),
@@ -540,7 +550,7 @@ const getItemMasterList = async (req, res) => {
         groupName: subGroupName || row.groupName,
 
         subGroupName,
-
+   locationName: locationMap[String(row.itemLocation)] || "",
         createdBy:
           companyMap[String(row.createdBy)] ||
           employeeMap[String(row.createdBy)] ||

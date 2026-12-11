@@ -95,6 +95,7 @@ const getSalesReservationLines = async (companyId, { itemId } = {}) => {
         itemId: id,
         qty: round2(qty),
         date: created.toISOString().slice(0, 10),
+               created: so.created, 
         sortKey: created.toISOString(),
       });
     }

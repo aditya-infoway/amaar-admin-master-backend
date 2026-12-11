@@ -10,6 +10,7 @@ module.exports = (app) => {
   routes.get("/lead/:leadId", followup.getFollowUpsByLead);
   routes.get("/lead/:leadId/latest", followup.getLatestFollowUpByLead);
   routes.get("/board", followup.getFollowUpBoard);
+  routes.get("/today-leads", followup.getTodayLeads);
 
   app.use("/followup", routes);
 };

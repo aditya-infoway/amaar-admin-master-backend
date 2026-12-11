@@ -41,6 +41,7 @@ module.exports = (app) => {
     visitorEntry.updateVisitorEntry
   );
   routes.get("/list", visitorEntry.getVisitorEntryList);
+  routes.get("/next-no", visitorEntry.getNextVisitorEntryNo);
   routes.get("/:id", visitorEntry.getVisitorEntryById);
   routes.put(
     "/exit",

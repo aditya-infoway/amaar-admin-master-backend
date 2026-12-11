@@ -98,6 +98,18 @@ db.employeeinterview = require("./employeeinterview.js")(sequelize, Sequelize);
 db.rfq = require("./rfq.js")(sequelize, Sequelize);
 db.rfqsupplier = require("./rfqsupplier.js")(sequelize, Sequelize);
 db.rfqitem = require("./rfqitem.js")(sequelize, Sequelize);
+db.jobtype = require("./jobtype.js")(sequelize, Sequelize);
+db.servicetype = require("./servicetype.js")(sequelize, Sequelize);
+db.labourcode = require("./labourcode.js")(sequelize, Sequelize);
+db.inspection = require("./inspection.js")(sequelize, Sequelize);
+
+db.complaint = require("./complaint.js")(sequelize, Sequelize);
+db.jobcard = require("./jobcard.js")(sequelize, Sequelize);
+db.jobcardcomplaint = require("./jobcardcomplaint.js")(sequelize, Sequelize);
+db.partsissue = require("./partsissue")(sequelize);
+db.partsissueitem = require("./partsissueitem")(sequelize);
+db.partsissuemanager = require("./partsissuemanager")(sequelize);
+db.partsissuelabour = require("./partsissuelabour.model")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

@@ -1,6 +1,10 @@
 const Joi = require("joi");
 
 const createVisitorEntry = Joi.object().keys({
+  financialYearId: Joi.number().integer().positive().required().messages({
+  "any.required": "Financial Year not found. Please select a company year.",
+  "number.base": "Financial Year not found. Please select a company year.",
+}),
   visitorId: Joi.string().trim().allow("", null),
   fullName: Joi.string().trim().required().messages({
     "string.empty": "Full name is required",
@@ -71,6 +75,8 @@ const createVisitorEntry = Joi.object().keys({
 
 // ---- Edit ke liye (visitorId/status yaha nahi bhejte, wo fix rehte hai) ----
 const updateVisitorEntry = Joi.object().keys({
+  financialYearId: Joi.any().optional(),
+entryNo: Joi.any().optional(),
   fullName: Joi.string().trim().required().messages({
     "string.empty": "Full name is required",
   }),

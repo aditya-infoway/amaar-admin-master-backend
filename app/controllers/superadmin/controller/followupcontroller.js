@@ -282,9 +282,87 @@ const getFollowUpBoard = async (req, res) => {
   }
 };
 
+
+
+// ---------------- TODAY'S LEADS (For Dashboard) ----------------
+const getTodayLeads = async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    // We can reuse the logic from getFollowUpBoard to get the categorized data
+    // but we need to filter for today's date.
+
+    const leads = await selectWithJoins(
+      "lead", [], { companyId, delete: 0 },
+      ["leadId", "leadCode", "name", "number", "email", "city", "model", "nextFollowupDate", "createdBy", "createdType", "created"],
+      [["leadId", "DESC"]]
+    );
+
+    const allFollowups = await selectWithJoins(
+      "followup", [], { companyId },
+      ["id", "leadId", "nextScheduledDate", "callTime", "callResponse", "discussion", "followupCount", "createdBy", "createdType", "created"],
+      [["created", "DESC"]]
+    );
+
+    const nameLookup = await resolveCreatedByNames([...leads, ...allFollowups]);
+
+    const followupsByLead = {};
+    for (const f of allFollowups) {
+      f.createdByName = nameLookup(f.createdBy, f.createdType);
+      if (!followupsByLead[f.leadId]) followupsByLead[f.leadId] = [];
+      followupsByLead[f.leadId].push(f);
+    }
+
+    const today = startOfDay(new Date());
+    const todayLeads = [];
+
+    for (const lead of leads) {
+      lead.createdByName = nameLookup(lead.createdBy, lead.createdType);
+
+      const leadFollowups = followupsByLead[lead.leadId] || [];
+      const latestFollowUp = leadFollowups[0] || null;
+
+      // Use the computeBucket logic to determine the status
+      const bucket = computeBucket(lead, latestFollowUp);
+
+      // We only want leads that are Pending or Attend for TODAY
+      if (bucket === "Pending" || bucket === "Attend") {
+        // Double check the reference date is actually today
+        const refDateRaw = latestFollowUp?.nextScheduledDate || lead.nextFollowupDate;
+        if (refDateRaw) {
+          const refDay = startOfDay(new Date(refDateRaw));
+          if (refDay.getTime() === today.getTime()) {
+            const effectiveLatest = latestFollowUp || buildVirtualNewFollowup(lead);
+
+            todayLeads.push({
+              ...lead,
+              latestFollowUp: effectiveLatest,
+              followupCount: leadFollowups.length,
+              status: bucket === "Attend" ? "Attend" : "Pending", // For frontend display
+            });
+          }
+        }
+      }
+    }
+
+    return successResponse(res, todayLeads, "Today's leads fetched successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
+
+
 module.exports = {
   createFollowUp,
   getFollowUpsByLead,
   getLatestFollowUpByLead,
   getFollowUpBoard,
+  getTodayLeads,
 };
+
+

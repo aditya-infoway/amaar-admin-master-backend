@@ -54,4 +54,12 @@ module.exports = (app) => {
     require("./Rfq.routes")(app);
     require("./rfqPublic.routes")(app);
     require("./receivedquotation.route")(app);
+    require("./jobtype.routes")(app);
+    require("./servicetype.routes")(app);
+    require("./labourcode.routes")(app);
+    require("./inspection.routes")(app);
+    require("./complaint.routes")(app);
+    require("./jobcard.routes")(app);
+    require("./partsissue.routes")(app);
+    require("./dashboard.routes")(app);
 };
