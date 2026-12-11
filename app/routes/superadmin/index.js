@@ -61,5 +61,5 @@ module.exports = (app) => {
     require("./complaint.routes")(app);
     require("./jobcard.routes")(app);
     require("./partsissue.routes")(app);
-  
+    require("./dashboard.routes")(app);
 };
