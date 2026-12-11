@@ -135,4 +135,69 @@ const getPartsIssueLabourList = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
-module.exports = { createPartsIssueLabour,getPartsIssueLabourList };
+const getPartsIssueLabourByJobCard = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { jobCardId } = req.query;
+    if (!jobCardId) return errorResponse(res, "Job card id is required.");
+
+    const rows = await PartsIssueLabour.findAll({
+      where: { companyId, jobCardId, delete: 0 },
+      order: [["partsIssueLabourId", "ASC"]],
+      raw: true,
+    });
+
+    const ids = [...new Set(rows.map((r) => r.labourCodeId))];
+    const masters = ids.length
+      ? await LabourCode.findAll({
+          where: { companyId, labourCodeId: { [Op.in]: ids } },
+          attributes: ["labourCodeId", "labourCode", "labourName", "hsnCode", "labourUnit"],
+          raw: true,
+        })
+      : [];
+    const masterById = new Map(masters.map((m) => [Number(m.labourCodeId), m]));
+
+    // createdBy (id) -> company / employee ka naam
+    const creatorIds = [...new Set(rows.map((r) => r.createdBy).filter(Boolean))];
+    const creatorMap = {};
+    if (creatorIds.length) {
+      const companies = await selectWithJoins(
+        "company", [], { companyId: creatorIds, delete: 0 }, ["companyId", "companyName"],
+      );
+      (companies || []).forEach((c) => (creatorMap[String(c.companyId)] = c.companyName));
+      const employees = await selectWithJoins(
+        "employee", [], { employeeId: creatorIds, delete: 0 }, ["employeeId", "employeeName"],
+      );
+      (employees || []).forEach((e) => {
+        if (!creatorMap[String(e.employeeId)]) creatorMap[String(e.employeeId)] = e.employeeName;
+      });
+    }
+
+    const data = rows.map((r) => {
+      const m = masterById.get(Number(r.labourCodeId)) || {};
+      return {
+        partsIssueLabourId: r.partsIssueLabourId,
+        labourCodeId: r.labourCodeId,
+        labourCode: m.labourCode || "",
+        labourName: m.labourName || "",
+        hsnCode: m.hsnCode || "",
+        labourUnit: m.labourUnit || "",
+        qty: Number(r.qty),
+        rate: Number(r.rate),
+        taxPercent: Number(r.taxPercent),
+        amount: Number(r.amount),
+        total: Number(r.total),
+        created: r.created,
+        createdBy: creatorMap[String(r.createdBy)] || r.createdBy || "",
+        createdType: r.createdType || "",
+      };
+    });
+
+    return successResponse(res, data, "Labour details fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
+module.exports = { createPartsIssueLabour,getPartsIssueLabourList,getPartsIssueLabourByJobCard };

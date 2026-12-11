@@ -5,10 +5,13 @@ module.exports = sequelize => {
     companyId: { type: DataTypes.INTEGER, allowNull: false },
     itemRequestId: { type: DataTypes.INTEGER },
     itemRequestDetailId: { type: DataTypes.INTEGER },
+    partsIssueId: { type: DataTypes.INTEGER, allowNull: true },       // NEW (job card flow)
+    partsIssueItemId: { type: DataTypes.INTEGER, allowNull: true },   // NEW (job card flow)
+    jobCardId: { type: DataTypes.INTEGER, allowNull: true },   // NEW
     itemId: { type: DataTypes.INTEGER, allowNull: false },
     qty: { type: DataTypes.DECIMAL(15, 2), allowNull: false },
-    returnedBy: { type: DataTypes.INTEGER },   // jisne return kiya (contractor / department employee)
-    receivedBy: { type: DataTypes.INTEGER },   // store manager
+    returnedBy: { type: DataTypes.INTEGER },
+    receivedBy: { type: DataTypes.INTEGER },
     returnNo: { type: DataTypes.STRING(50) },
     returnDate: { type: DataTypes.DATEONLY },
     financialYearId: { type: DataTypes.INTEGER },

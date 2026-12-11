@@ -318,7 +318,18 @@ const getPartsIssueById = async (req, res) => {
           ["employeeId", "employeeName"],
         )
       : [];
-
+    // itemLocation (id) -> location ka naam
+    const locIds = [...new Set(lines.map((l) => l.itemLocation).filter(Boolean))];
+    const locMap = {};
+    if (locIds.length) {
+      const locs = await selectWithJoins(
+        "location",
+        [],
+        { locationId: locIds, companyId, delete: 0 },
+        ["locationId", "locationName"],
+      );
+      (locs || []).forEach((l) => (locMap[String(l.locationId)] = l.locationName));
+    }
     return successResponse(
       res,
       {
@@ -328,7 +339,10 @@ const getPartsIssueById = async (req, res) => {
           id: String(e.employeeId),
           name: e.employeeName,
         })),
-        items: lines,
+               items: lines.map((l) => ({
+          ...l,
+          itemLocation: locMap[String(l.itemLocation)] || l.itemLocation || "",
+        })),
       },
       "Parts issue fetched successfully",
     );
