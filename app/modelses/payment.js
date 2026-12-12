@@ -45,6 +45,11 @@ module.exports = sequelize => {
       allowNull: true,
       field: "salesId"
     },
+    invoiceId: {
+  type: DataTypes.INTEGER,
+  allowNull: true,
+  field: "invoiceId",
+},
        salesOrderId: {
       type: DataTypes.INTEGER,
       allowNull: true,

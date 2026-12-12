@@ -1,6 +1,7 @@
 const Sequelize = require("sequelize");
 const process = require("process");
 const config = require("../config/db-config.js");
+const invoice = require("./invoice.js");
 const db = {};
 
 let sequelize;
@@ -113,6 +114,8 @@ db.partsissuelabour = require("./partsissuelabour.model")(sequelize);
 
 db.contactenquiry = require("./contactenquiry.js")(sequelize);
 db.jobapplication = require("./jobapplication.js")(sequelize);
+db.jobcardclose = require ("./jobcardclose.js")(sequelize);
+db.invoice = require ("./invoice.js")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

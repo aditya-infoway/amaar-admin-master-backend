@@ -12,7 +12,7 @@ const JobCard = db.jobcard;
 const JobCardComplaint = db.jobcardcomplaint;
 const sequelize = db.sequelize;
 const { Op } = db.Sequelize;
-
+const PartsIssueLabour = db.partsissuelabour;
 const genJobCardNo = (companyId, financialYearId) =>
   generateVoucherNo({
     companyId,
@@ -168,10 +168,11 @@ const getJobCardList = async (req, res) => {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId, jobCardStatus } = req.query;
+  const { financialYearId, jobCardStatus, excludeStatus } = req.query;   // CHANGE 1
     const where = { companyId, delete: 0 };
     if (financialYearId) where.financialYearId = financialYearId;
     if (jobCardStatus) where.jobCardStatus = jobCardStatus;
+    if (excludeStatus) where.jobCardStatus = { [Op.ne]: excludeStatus };
 
     const rows = await selectWithJoins(
       "jobcard",
@@ -327,12 +328,291 @@ const deleteJobCard = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+// ---------------- CLOSE DETAILS (parts net + labour) ----------------
+const getJobCardCloseDetails = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+    const jobCardId = Number(req.query.jobCardId);
+    if (!jobCardId) return errorResponse(res, "Job card id is required.");
 
+    // parts
+    const heads = await selectWithJoins(
+      "partsissue", [], { companyId, jobCardId, delete: 0 }, ["partsIssueId", "requestType"],
+    );
+    const typeById = {};
+    heads.forEach((h) => (typeById[h.partsIssueId] = h.requestType));
+
+    let parts = [];
+    if (heads.length) {
+      const lines = await selectWithJoins(
+        "partsissueitem", [],
+        { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 },
+        ["partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit", "qty"],
+      );
+      const byItem = new Map();
+      lines.forEach((l) => {
+        const q = Number(l.qty) || 0;
+        const cur = byItem.get(l.itemId) || {
+          itemId: Number(l.itemId), itemCode: l.itemCode || "", itemName: l.itemName || "",
+          hsnCode: l.hsnCode || "", unit: l.unit || "", issuedQty: 0, returnedQty: 0,
+        };
+        if (typeById[l.partsIssueId] === "Return") cur.returnedQty += q;
+        else cur.issuedQty += q;
+        byItem.set(l.itemId, cur);
+      });
+      parts = [...byItem.values()].map((p) => ({ ...p, netQty: p.issuedQty - p.returnedQty }));
+    }
+
+    // labour
+    const labRows = await PartsIssueLabour.findAll({
+      where: { companyId, jobCardId, delete: 0 },
+      order: [["partsIssueLabourId", "ASC"]],
+      raw: true,
+    });
+    const ids = [...new Set(labRows.map((r) => r.labourCodeId))];
+    const masters = ids.length
+      ? await db.labourcode.findAll({
+          where: { companyId, labourCodeId: { [Op.in]: ids } },
+          attributes: ["labourCodeId", "labourCode", "labourName"],
+          raw: true,
+        })
+      : [];
+    const mById = new Map(masters.map((m) => [Number(m.labourCodeId), m]));
+    const labour = labRows.map((r) => {
+      const m = mById.get(Number(r.labourCodeId)) || {};
+      return {
+        id: r.partsIssueLabourId,
+        labourCode: m.labourCode || "",
+        labourName: m.labourName || "",
+        amount: Number(r.total) || 0,
+      };
+    });
+
+    return successResponse(res, { parts, labour }, "Job card details fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
+
+// ---------------- CLOSE ----------------
+const closeJobCard = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { jobCardId, closeDate, remarks, createdBy } = req.body;
+    if (!jobCardId) return errorResponse(res, "Job Card is required");
+    if (!closeDate) return errorResponse(res, "Close date is required");
+
+    const row = await JobCard.findOne({ where: { jobCardId, companyId, delete: 0 } });
+    if (!row) return errorResponse(res, "Job card not found.");
+    if (row.jobCardStatus === "Closed")
+      return errorResponse(res, "This job card is already closed.");
+
+    await row.update({
+      jobCardStatus: "Closed",
+      closeDate,
+      closeRemarks: remarks || null,
+      closedBy: createdBy || null,
+      updated: new Date(),
+    });
+
+    return successResponse(res, { jobCardId: row.jobCardId }, "Job card closed successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
+// ---------------- CLOSED LIST ----------------
+// ---------------- CLOSED LIST ----------------
+// ---------------- CLOSED LIST ----------------
+const getJobCardCloseList = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { financialYearId } = req.query;
+
+    const where = {
+      companyId,
+      delete: 0,
+      jobCardStatus: "Closed",
+    };
+    if (financialYearId) where.financialYearId = financialYearId;
+
+    const rows = await selectWithJoins(
+      "jobcard",
+      [],
+      where,
+      [
+        "jobCardId", "jobCardNo", "financialYearId", "jobCardDate", "jobCardTime",
+        "inspectionId", "gatePassNo", "customerName", "vehicleNumber", "vehicleModel",
+        "priority", "serviceAdvisorId", "jobCardStatus",
+        "closeDate", "closeRemarks", "closedBy",
+        "createdBy", "createdType", "created",
+      ],
+      [["jobCardId", "DESC"]],
+    );
+
+    if (!rows.length) {
+      return successResponse(res, [], "Job card close list fetched successfully");
+    }
+
+    const jobCardIds = rows.map((r) => r.jobCardId);
+
+    // ---------- PARTS SUMMARY ----------
+    const heads = await selectWithJoins(
+      "partsissue",
+      [],
+      { companyId, jobCardId: jobCardIds, delete: 0 },
+      ["partsIssueId", "jobCardId", "requestType"],
+    );
+
+    const typeById = {};
+    const headsByJob = {};
+    heads.forEach((h) => {
+      typeById[h.partsIssueId] = h.requestType;
+      if (!headsByJob[h.jobCardId]) headsByJob[h.jobCardId] = [];
+      headsByJob[h.jobCardId].push(h.partsIssueId);
+    });
+
+    let partsLines = [];
+    if (heads.length) {
+      partsLines = await selectWithJoins(
+        "partsissueitem",
+        [],
+        {
+          partsIssueId: heads.map((h) => h.partsIssueId),
+          companyId,
+          delete: 0,
+        },
+        ["partsIssueId", "itemId", "qty"],
+      );
+    }
+
+    // jobCardId → { totalItems (unique), totalQty (net) }
+    const partsSummary = {};
+    jobCardIds.forEach((id) => {
+      partsSummary[id] = { totalItems: 0, totalQty: 0 };
+    });
+
+    // group by jobCard + itemId for unique items + net qty
+    const byJobItem = {}; // key = `${jobCardId}_${itemId}`
+    partsLines.forEach((l) => {
+      const head = heads.find((h) => h.partsIssueId === l.partsIssueId);
+      if (!head) return;
+
+      const jobCardId = head.jobCardId;
+      const key = `${jobCardId}_${l.itemId}`;
+      if (!byJobItem[key]) {
+        byJobItem[key] = { jobCardId, itemId: l.itemId, issued: 0, returned: 0 };
+      }
+      const q = Number(l.qty) || 0;
+      if (typeById[l.partsIssueId] === "Return") {
+        byJobItem[key].returned += q;
+      } else {
+        byJobItem[key].issued += q;
+      }
+    });
+
+    Object.values(byJobItem).forEach((item) => {
+      const net = item.issued - item.returned;
+      if (net > 0) {
+        partsSummary[item.jobCardId].totalItems += 1;
+        partsSummary[item.jobCardId].totalQty += net;
+      }
+    });
+
+    // ---------- LABOUR SUMMARY ----------
+    const labRows = await PartsIssueLabour.findAll({
+      where: { companyId, jobCardId: { [Op.in]: jobCardIds }, delete: 0 },
+      attributes: ["jobCardId", "total"],
+      raw: true,
+    });
+
+    const labourSummary = {};
+    jobCardIds.forEach((id) => (labourSummary[id] = 0));
+    labRows.forEach((r) => {
+      labourSummary[r.jobCardId] = (labourSummary[r.jobCardId] || 0) + (Number(r.total) || 0);
+    });
+
+    // ---------- NAME MAPPING ----------
+    const ids = [...new Set(rows.map((r) => r.createdBy).filter(Boolean))];
+    const creatorMap = {};
+    if (ids.length) {
+      const companies = await selectWithJoins(
+        "company",
+        [],
+        { companyId: ids, delete: 0 },
+        ["companyId", "companyName"],
+      );
+      (companies || []).forEach((c) => (creatorMap[String(c.companyId)] = c.companyName));
+
+      const employees = await selectWithJoins(
+        "employee",
+        [],
+        { employeeId: ids, delete: 0 },
+        ["employeeId", "employeeName"],
+      );
+      (employees || []).forEach((e) => {
+        if (!creatorMap[String(e.employeeId)]) {
+          creatorMap[String(e.employeeId)] = e.employeeName;
+        }
+      });
+    }
+
+    const advIds = [...new Set(rows.map((r) => r.serviceAdvisorId).filter(Boolean))];
+    const advMap = {};
+    if (advIds.length) {
+      const emps = await selectWithJoins(
+        "employee",
+        [],
+        { employeeId: advIds, delete: 0 },
+        ["employeeId", "employeeName"],
+      );
+      (emps || []).forEach((e) => (advMap[String(e.employeeId)] = e.employeeName));
+    }
+
+    // ---------- FINAL DATA ----------
+    const data = rows.map((r) => {
+      const p = partsSummary[r.jobCardId] || { totalItems: 0, totalQty: 0 };
+      return {
+        id: String(r.jobCardId),
+        jobCardCloseId: r.jobCardId,
+        jobCardId: r.jobCardId,
+        jobCardNo: r.jobCardNo,
+        closeDate: r.closeDate,
+        closeRemarks: r.closeRemarks,
+        jobCardStatus: r.jobCardStatus,
+        customerName: r.customerName,
+        vehicleNumber: r.vehicleNumber,
+        registrationNumber: r.vehicleNumber,
+        vehicleModel: r.vehicleModel,
+        gatePassNo: r.gatePassNo,
+        priority: r.priority,
+        serviceAdvisor: advMap[String(r.serviceAdvisorId)] || "",
+        totalItems: p.totalItems,
+        totalQty: p.totalQty,
+        labourTotal: labourSummary[r.jobCardId] || 0,
+        createdBy: creatorMap[String(r.createdBy)] || r.createdBy,
+        createdType: r.createdType || "",
+        created: r.created,
+      };
+    });
+
+    return successResponse(res, data, "Job card close list fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};;
 module.exports = {
-    getNextJobCardNo,
+  getNextJobCardNo,
   createJobCard,
   getJobCardList,
   getJobCardById,
   updateJobCard,
   deleteJobCard,
+  getJobCardCloseDetails,
+  getJobCardCloseList,
+  closeJobCard,
 };

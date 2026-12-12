@@ -94,7 +94,7 @@ const getAssignedPartsIssues = async (req, res) => {
       raw: true,
     });
 
-    // ✅ dropdown ke liye: poora issue/return ho chuka to mat dikhao
+    // dropdown ke liye: poora issue/return ho chuka to mat dikhao
     if (pendingOnly === "1") {
       rows = await filterPendingIssues(companyId, rows);
     }
@@ -102,22 +102,39 @@ const getAssignedPartsIssues = async (req, res) => {
     if (!rows.length)
       return successResponse(res, [], "No assigned parts issue found.");
 
-    const issueIds = rows.map((r) => r.partsIssueId);
     const jobCardIds = [...new Set(rows.map((r) => Number(r.jobCardId)))];
 
+    // status bhi lao taaki closed filter kar saken
     const jobCards = await selectWithJoins(
       "jobcard",
       [],
       { jobCardId: jobCardIds, companyId, delete: 0 },
-      ["jobCardId", "jobCardNo"],
+      ["jobCardId", "jobCardNo", "jobCardStatus"],
     );
+
     const jobCardMap = {};
-    jobCards.forEach((j) => (jobCardMap[j.jobCardId] = j.jobCardNo));
+    const closedJobCardIds = new Set();
+
+    jobCards.forEach((j) => {
+      jobCardMap[j.jobCardId] = j.jobCardNo;
+      if (String(j.jobCardStatus || "").toLowerCase() === "closed") {
+        closedJobCardIds.add(Number(j.jobCardId));
+      }
+    });
+
+    // Closed job cards ke issues hata do
+    rows = rows.filter((r) => !closedJobCardIds.has(Number(r.jobCardId)));
+
+    if (!rows.length)
+      return successResponse(res, [], "No assigned parts issue found.");
+
+    const issueIds = rows.map((r) => r.partsIssueId);
 
     const items = await PartsIssueItem.findAll({
       where: { partsIssueId: issueIds, companyId, delete: 0 },
       raw: true,
     });
+
     const itemSummary = {};
     items.forEach((item) => {
       if (!itemSummary[item.partsIssueId])
@@ -167,22 +184,36 @@ const getAssignedJobCards = async (req, res) => {
       raw: true,
     });
 
-    // ✅ pending wale hi
+    // pending wale hi
     const visibleIssues = await filterPendingIssues(companyId, issues);
     if (!visibleIssues.length)
       return successResponse(res, [], "No assigned job cards found.");
 
     const jobCardIds = [...new Set(visibleIssues.map((r) => Number(r.jobCardId)))];
+
     const jobCards = await selectWithJoins(
       "jobcard",
       [],
       { jobCardId: jobCardIds, companyId, delete: 0 },
-      ["jobCardId", "jobCardNo"],
+      ["jobCardId", "jobCardNo", "jobCardStatus"],
     );
-    const jobCardMap = {};
-    jobCards.forEach((j) => (jobCardMap[j.jobCardId] = j.jobCardNo));
 
-    const data = visibleIssues.map((issue) => ({
+    const jobCardMap = {};
+    const openJobCardIds = new Set();
+
+    jobCards.forEach((j) => {
+      jobCardMap[j.jobCardId] = j.jobCardNo;
+      if (String(j.jobCardStatus || "").toLowerCase() !== "closed") {
+        openJobCardIds.add(Number(j.jobCardId));
+      }
+    });
+
+    // sirf open job cards wali issues
+    const finalIssues = visibleIssues.filter((issue) =>
+      openJobCardIds.has(Number(issue.jobCardId)),
+    );
+
+    const data = finalIssues.map((issue) => ({
       id: issue.jobCardId,
       jobCardId: issue.jobCardId,
       jobCardNo: jobCardMap[issue.jobCardId] || "",

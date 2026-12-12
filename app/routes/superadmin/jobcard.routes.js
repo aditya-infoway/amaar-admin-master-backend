@@ -19,6 +19,9 @@ module.exports = (app) => {
   routes.post("/create", validate(jobCardValidation.createJobCard), jobCard.createJobCard);
   routes.put("/update", validate(jobCardValidation.updateJobCard), jobCard.updateJobCard);
   routes.delete("/delete", jobCard.deleteJobCard);
+  routes.get("/close-details", jobCard.getJobCardCloseDetails);
+  routes.get("/list", jobCard.getJobCardCloseList);
+  routes.get("/close/list", jobCard.getJobCardCloseList);
   routes.get("/:id", jobCard.getJobCardById); // hamesha sabse last me
 
   app.use("/job-card", routes);
