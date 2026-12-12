@@ -27,6 +27,7 @@ module.exports = (app) => {
     partsIssueLabour.createPartsIssueLabour,
   );
   routes.get("/labour/by-jobcard", partsIssueLabour.getPartsIssueLabourByJobCard);
+  routes.get("/returnable-items", partsIssue.getReturnableItems);
   routes.get("/:id", partsIssue.getPartsIssueById); // hamesha sabse last me
 
   app.use("/partsissue", routes);

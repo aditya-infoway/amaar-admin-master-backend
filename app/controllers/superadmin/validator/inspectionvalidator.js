@@ -9,6 +9,7 @@ const common = {
     "string.empty": "Inspection date is required",
     "any.required": "Inspection date is required",
   }),
+ 
   inspectionTime: Joi.string().trim().required().messages({
     "string.empty": "Inspection time is required",
     "any.required": "Inspection time is required",
@@ -54,6 +55,7 @@ const updateInspection = Joi.object().keys({
     "number.base": "Inspection id is required",
     "any.required": "Inspection id is required",
   }),
+   removePhotos: Joi.string().allow("", null)
 });
 
 const deleteInspection = Joi.object().keys({

@@ -78,7 +78,7 @@ const getAssignedPartsIssues = async (req, res) => {
     if (!companyId || !employeeId)
       return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId, requestType } = req.query;
+    const { financialYearId, requestType, pendingOnly } = req.query;
 
     const partsIssueIds = await getManagerAssignedIssueIds(companyId, employeeId);
     if (!partsIssueIds.length)
@@ -88,11 +88,17 @@ const getAssignedPartsIssues = async (req, res) => {
     if (financialYearId) where.financialYearId = Number(financialYearId);
     if (requestType) where.requestType = requestType;
 
-    const rows = await PartsIssue.findAll({
+    let rows = await PartsIssue.findAll({
       where,
       order: [["partsIssueId", "DESC"]],
       raw: true,
     });
+
+    // ✅ dropdown ke liye: poora issue/return ho chuka to mat dikhao
+    if (pendingOnly === "1") {
+      rows = await filterPendingIssues(companyId, rows);
+    }
+
     if (!rows.length)
       return successResponse(res, [], "No assigned parts issue found.");
 
@@ -478,9 +484,96 @@ const issuePartsIssueItem = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+// ======================================================
+// STORE MANAGER REGISTER: jo issue/return actually save hua, wahi
+// ======================================================
+const getStoreIssueHistory = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    const employeeId = req.employeeId;
+    if (!companyId || !employeeId)
+      return requiredmessage(res, "Unauthorized. Please login again.");
 
+    const { financialYearId } = req.query;
+
+    const partsIssueIds = await getManagerAssignedIssueIds(companyId, employeeId);
+    if (!partsIssueIds.length)
+      return successResponse(res, [], "No entries found.");
+
+    const where = { partsIssueId: partsIssueIds, companyId, delete: 0 };
+    if (financialYearId) where.financialYearId = Number(financialYearId);
+
+    const [issued, returned] = await Promise.all([
+      selectWithJoins("itemissue", [], where, [
+        "itemIssueId", "partsIssueId", "jobCardId", "qty",
+        "issueNo", "issueDate", "issuedBy", "created",
+      ]),
+      selectWithJoins("itemreturn", [], where, [
+        "itemReturnId", "partsIssueId", "jobCardId", "qty",
+        "returnNo", "returnDate", "receivedBy", "created",
+      ]),
+    ]);
+
+    // issueNo + type ke hisaab se group (ek save = ek row)
+    const groups = {};
+    const add = (type, r, no, date, by, id) => {
+      const key = `${type}_${no}_${r.partsIssueId}`;
+      if (!groups[key]) {
+        groups[key] = {
+          id,
+          partsIssueId: Number(r.partsIssueId),
+          requestType: type,
+          issueNo: no || "",
+          issueDate: date,
+          jobCardId: Number(r.jobCardId),
+          managerId: by,
+          totalItems: 0,
+          totalQty: 0,
+          created: r.created,
+        };
+      }
+      groups[key].totalItems += 1;
+      groups[key].totalQty += Number(r.qty) || 0;
+    };
+    issued.forEach((r) => add("Issue", r, r.issueNo, r.issueDate, r.issuedBy, r.itemIssueId));
+    returned.forEach((r) => add("Return", r, r.returnNo, r.returnDate, r.receivedBy, r.itemReturnId));
+
+    const rows = Object.values(groups).sort(
+      (a, b) => new Date(b.created) - new Date(a.created),
+    );
+    if (!rows.length) return successResponse(res, [], "No entries found.");
+
+    const jobCardIds = [...new Set(rows.map((r) => r.jobCardId).filter(Boolean))];
+    const jobCards = jobCardIds.length
+      ? await selectWithJoins("jobcard", [], { jobCardId: jobCardIds, companyId, delete: 0 },
+          ["jobCardId", "jobCardNo"])
+      : [];
+    const jobCardMap = {};
+    jobCards.forEach((j) => (jobCardMap[j.jobCardId] = j.jobCardNo));
+
+    const empIds = [...new Set(rows.map((r) => r.managerId).filter(Boolean))];
+    const emps = empIds.length
+      ? await selectWithJoins("employee", [], { employeeId: empIds, companyId, delete: 0 },
+          ["employeeId", "employeeName"])
+      : [];
+    const empMap = {};
+    emps.forEach((e) => (empMap[e.employeeId] = e.employeeName));
+
+    const data = rows.map((r) => ({
+      ...r,
+      jobCardNo: jobCardMap[r.jobCardId] || "",
+      requestedBy: empMap[r.managerId] || "",
+    }));
+
+    return successResponse(res, data, "Store issue history fetched successfully.");
+  } catch (error) {
+    console.error("getStoreIssueHistory error:", error);
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getAssignedPartsIssues,
+  getStoreIssueHistory,
   getAssignedJobCards,
   getAssignedIssueNumbers,
   getAssignedPartsIssueDetail,

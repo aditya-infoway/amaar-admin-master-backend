@@ -26,7 +26,7 @@ module.exports = (app) => {
 
   // 5. Issue / Return one line
   routes.post("/issue", partsIssue.issuePartsIssueItem);
-
+routes.get("/history", partsIssue.getStoreIssueHistory);
   // 6. Parts Issue / Return Details (hamesha sabse last me)
   routes.get("/:id", partsIssue.getAssignedPartsIssueDetail);
 

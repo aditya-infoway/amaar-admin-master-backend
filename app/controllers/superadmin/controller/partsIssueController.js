@@ -350,7 +350,54 @@ const getPartsIssueById = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+// ---------------- RETURNABLE ITEMS (job card ke issued items) ----------------
+const getReturnableItems = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
+    const { jobCardId } = req.query;
+    if (!jobCardId) return errorResponse(res, "Job card id is required.");
+
+    const net = await getNetIssuedByItem(companyId, Number(jobCardId));
+    const itemIds = Object.keys(net).filter((id) => Number(net[id]) > 0).map(Number);
+    if (!itemIds.length) return successResponse(res, [], "No returnable items");
+
+    const masters = await selectWithJoins(
+      "itemmaster",
+      [],
+      { itemId: itemIds, companyId, delete: 0 },
+      ["itemId", "itemCode", "itemName", "hsnCode", "unit", "itemLocation", "itemCategoryId"],
+    );
+
+    const locIds = [...new Set(masters.map((m) => m.itemLocation).filter((v) => v && /^\d+$/.test(String(v))).map(Number))];
+    const catIds = [...new Set(masters.map((m) => m.itemCategoryId).filter(Boolean).map(Number))];
+    const locRows = locIds.length
+      ? await selectWithJoins("location", [], { locationId: locIds, companyId, delete: 0 }, ["locationId", "locationName"])
+      : [];
+    const catRows = catIds.length
+      ? await selectWithJoins("itemcategory", [], { itemCategoryId: catIds, companyId, delete: 0 }, ["itemCategoryId", "categoryName"])
+      : [];
+    const locName = {}; locRows.forEach((l) => (locName[String(l.locationId)] = l.locationName));
+    const catName = {}; catRows.forEach((c) => (catName[String(c.itemCategoryId)] = c.categoryName));
+
+    const data = masters.map((m) => ({
+      itemId: Number(m.itemId),
+      itemCode: m.itemCode || "",
+      itemName: m.itemName || "",
+      hsnCode: m.hsnCode || "",
+      unit: m.unit || "",
+      itemLocation: String(m.itemLocation || ""),
+      locationName: locName[String(m.itemLocation)] || "",
+      itemCategory: catName[String(m.itemCategoryId)] || "",
+      maxQty: Number(net[m.itemId]) || 0,
+    }));
+
+    return successResponse(res, data, "Returnable items fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 // ---------------- DELETE (soft) ----------------
 const deletePartsIssue = async (req, res) => {
   try {
@@ -403,5 +450,6 @@ module.exports = {
   createPartsIssue,
   getPartsIssueList,
   getPartsIssueById,
+  getReturnableItems,
   deletePartsIssue,
 };

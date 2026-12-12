@@ -10,7 +10,7 @@ const {
 } = require("../../../helper/index.js");
 const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
-
+const fs = require("fs");
 const plain = (r) => (r && r.toJSON ? r.toJSON() : r);
 
 const FIELDS = [
@@ -262,15 +262,37 @@ const updateInspection = async (req, res) => {
       updated: new Date(),
     };
 
+    // frontend full URL bhejta hai, DB me relative path hai, dono ko same format me lao
+    const toRel = (p) => {
+      const s = String(p);
+      const i = s.indexOf("Uploadimages/");
+      return i >= 0 ? s.slice(i) : s;
+    };
+
+    let toRemove = [];
+    try {
+      const parsed = JSON.parse(b.removePhotos || "[]");
+      toRemove = (Array.isArray(parsed) ? parsed : []).map(toRel);
+    } catch (e) {
+      toRemove = [];
+    }
+
     const newPhotos = getPhotoPaths(req.files);
-    if (newPhotos.length) {
-      payload.inspectionPhotos = JSON.stringify([
-        ...parsePhotos(plain(existing[0]).inspectionPhotos),
-        ...newPhotos,
-      ]);
+    const oldPhotos = parsePhotos(plain(existing[0]).inspectionPhotos);
+    const keptPhotos = oldPhotos.filter((p) => !toRemove.includes(toRel(p)));
+
+    if (newPhotos.length || toRemove.length) {
+      payload.inspectionPhotos = JSON.stringify([...keptPhotos, ...newPhotos]);
     }
 
     await updateModelHelper("inspection", payload, { inspectionId: b.inspectionId, companyId });
+
+    // DB update ke baad disk se removed files hatao (optional)
+    oldPhotos
+      .filter((p) => toRemove.includes(toRel(p)))
+      .forEach((p) => {
+        fs.unlink(path.join(process.cwd(), toRel(p)), () => {});
+      });
 
     return successResponse(res, {}, "Inspection updated successfully");
   } catch (error) {
