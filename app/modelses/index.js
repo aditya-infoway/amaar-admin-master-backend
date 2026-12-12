@@ -110,6 +110,9 @@ db.partsissue = require("./partsissue")(sequelize);
 db.partsissueitem = require("./partsissueitem")(sequelize);
 db.partsissuemanager = require("./partsissuemanager")(sequelize);
 db.partsissuelabour = require("./partsissuelabour.model")(sequelize);
+
+db.contactenquiry = require("./contactenquiry.js")(sequelize);
+db.jobapplication = require("./jobapplication.js")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

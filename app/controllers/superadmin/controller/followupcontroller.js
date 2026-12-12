@@ -294,12 +294,10 @@ const getTodayLeads = async (req, res) => {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-    // We can reuse the logic from getFollowUpBoard to get the categorized data
-    // but we need to filter for today's date.
-
+    // 1. Make sure "address" is included in the select array here
     const leads = await selectWithJoins(
       "lead", [], { companyId, delete: 0 },
-      ["leadId", "leadCode", "name", "number", "email", "city", "model", "nextFollowupDate", "createdBy", "createdType", "created"],
+      ["leadId", "leadCode", "name", "number", "email", "address", "city", "model", "nextFollowupDate", "createdBy", "createdType", "created"],
       [["leadId", "DESC"]]
     );
 
@@ -327,12 +325,9 @@ const getTodayLeads = async (req, res) => {
       const leadFollowups = followupsByLead[lead.leadId] || [];
       const latestFollowUp = leadFollowups[0] || null;
 
-      // Use the computeBucket logic to determine the status
       const bucket = computeBucket(lead, latestFollowUp);
 
-      // We only want leads that are Pending or Attend for TODAY
       if (bucket === "Pending" || bucket === "Attend") {
-        // Double check the reference date is actually today
         const refDateRaw = latestFollowUp?.nextScheduledDate || lead.nextFollowupDate;
         if (refDateRaw) {
           const refDay = startOfDay(new Date(refDateRaw));
@@ -340,10 +335,10 @@ const getTodayLeads = async (req, res) => {
             const effectiveLatest = latestFollowUp || buildVirtualNewFollowup(lead);
 
             todayLeads.push({
-              ...lead,
+              ...lead, // This already contains 'city' and 'address'
               latestFollowUp: effectiveLatest,
               followupCount: leadFollowups.length,
-              status: bucket === "Attend" ? "Attend" : "Pending", // For frontend display
+              status: bucket === "Attend" ? "Attend" : "Pending", 
             });
           }
         }
@@ -355,7 +350,6 @@ const getTodayLeads = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
-
 
 module.exports = {
   createFollowUp,

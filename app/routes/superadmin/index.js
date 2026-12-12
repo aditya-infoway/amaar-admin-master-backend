@@ -62,4 +62,6 @@ module.exports = (app) => {
     require("./jobcard.routes")(app);
     require("./partsissue.routes")(app);
     require("./dashboard.routes")(app);
+    require("./contactenquiry.routes")(app);
+    require("./jobapplication.routes")(app);
 };
