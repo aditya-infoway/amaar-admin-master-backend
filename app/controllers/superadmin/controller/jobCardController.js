@@ -13,6 +13,10 @@ const JobCardComplaint = db.jobcardcomplaint;
 const sequelize = db.sequelize;
 const { Op } = db.Sequelize;
 const PartsIssueLabour = db.partsissuelabour;
+
+// Service advisor static (frontend ke advisorOptions se same id rakho)
+const ADVISORS = { 1: "Advisor A" };
+
 const genJobCardNo = (companyId, financialYearId) =>
   generateVoucherNo({
     companyId,
@@ -77,6 +81,7 @@ const saveComplaints = (jobCardId, companyId, complaints, t) =>
     })),
     { transaction: t },
   );
+
 // ---------------- NEXT NO (preview) ----------------
 const getNextJobCardNo = async (req, res) => {
   try {
@@ -99,6 +104,7 @@ const getNextJobCardNo = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+
 // ---------------- CREATE ----------------
 const createJobCard = async (req, res) => {
   try {
@@ -168,7 +174,7 @@ const getJobCardList = async (req, res) => {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-  const { financialYearId, jobCardStatus, excludeStatus } = req.query;   // CHANGE 1
+    const { financialYearId, jobCardStatus, excludeStatus } = req.query;
     const where = { companyId, delete: 0 };
     if (financialYearId) where.financialYearId = financialYearId;
     if (jobCardStatus) where.jobCardStatus = jobCardStatus;
@@ -198,18 +204,10 @@ const getJobCardList = async (req, res) => {
       });
     }
 
-    // service advisor (employee) ka naam
-    const advIds = [...new Set(rows.map((r) => r.serviceAdvisorId).filter(Boolean))];
-    const advMap = {};
-    if (advIds.length) {
-      const emps = await selectWithJoins("employee", [], { employeeId: advIds, delete: 0 }, ["employeeId", "employeeName"]);
-      (emps || []).forEach((e) => (advMap[String(e.employeeId)] = e.employeeName));
-    }
-
     const data = rows.map((r) => ({
       ...r,
       registrationNumber: r.vehicleNumber, // list column "Reg. No." ke liye
-      serviceAdvisor: advMap[String(r.serviceAdvisorId)] || "",
+      serviceAdvisor: ADVISORS[r.serviceAdvisorId] || "",
       createdBy: creatorMap[String(r.createdBy)] || r.createdBy,
       createdType: r.createdType || "",
     }));
@@ -328,6 +326,7 @@ const deleteJobCard = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+
 // ---------------- CLOSE DETAILS (parts net + labour) ----------------
 const getJobCardCloseDetails = async (req, res) => {
   try {
@@ -423,15 +422,14 @@ const closeJobCard = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
-// ---------------- CLOSED LIST ----------------
-// ---------------- CLOSED LIST ----------------
+
 // ---------------- CLOSED LIST ----------------
 const getJobCardCloseList = async (req, res) => {
   try {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId } = req.query;
+    const { financialYearId, excludeInvoiced } = req.query;
 
     const where = {
       companyId,
@@ -439,6 +437,20 @@ const getJobCardCloseList = async (req, res) => {
       jobCardStatus: "Closed",
     };
     if (financialYearId) where.financialYearId = financialYearId;
+
+    // sirf Create Invoice page ke liye: jinka invoice ban chuka hai wo hata do
+    // (financialYearId jaan-boojh ke nahi lagaya, kisi bhi year ka invoice ho to hat jaye)
+    if (excludeInvoiced) {
+      const invoiced = await selectWithJoins(
+        "invoice", [], { companyId, delete: 0 }, ["jobCardId"],
+      );
+      const invoicedIds = [
+        ...new Set(invoiced.map((i) => Number(i.jobCardId)).filter(Boolean)),
+      ];
+      if (invoicedIds.length) {
+        where.jobCardId = { [Op.notIn]: invoicedIds };
+      }
+    }
 
     const rows = await selectWithJoins(
       "jobcard",
@@ -469,11 +481,8 @@ const getJobCardCloseList = async (req, res) => {
     );
 
     const typeById = {};
-    const headsByJob = {};
     heads.forEach((h) => {
       typeById[h.partsIssueId] = h.requestType;
-      if (!headsByJob[h.jobCardId]) headsByJob[h.jobCardId] = [];
-      headsByJob[h.jobCardId].push(h.partsIssueId);
     });
 
     let partsLines = [];
@@ -490,16 +499,16 @@ const getJobCardCloseList = async (req, res) => {
       );
     }
 
-    // jobCardId → { totalItems (unique), totalQty (net) }
+    // jobCardId -> { totalItems (unique), totalQty (net) }
     const partsSummary = {};
     jobCardIds.forEach((id) => {
       partsSummary[id] = { totalItems: 0, totalQty: 0 };
     });
 
-    // group by jobCard + itemId for unique items + net qty
+    const headById = new Map(heads.map((h) => [h.partsIssueId, h]));
     const byJobItem = {}; // key = `${jobCardId}_${itemId}`
     partsLines.forEach((l) => {
-      const head = heads.find((h) => h.partsIssueId === l.partsIssueId);
+      const head = headById.get(l.partsIssueId);
       if (!head) return;
 
       const jobCardId = head.jobCardId;
@@ -561,18 +570,6 @@ const getJobCardCloseList = async (req, res) => {
       });
     }
 
-    const advIds = [...new Set(rows.map((r) => r.serviceAdvisorId).filter(Boolean))];
-    const advMap = {};
-    if (advIds.length) {
-      const emps = await selectWithJoins(
-        "employee",
-        [],
-        { employeeId: advIds, delete: 0 },
-        ["employeeId", "employeeName"],
-      );
-      (emps || []).forEach((e) => (advMap[String(e.employeeId)] = e.employeeName));
-    }
-
     // ---------- FINAL DATA ----------
     const data = rows.map((r) => {
       const p = partsSummary[r.jobCardId] || { totalItems: 0, totalQty: 0 };
@@ -590,7 +587,7 @@ const getJobCardCloseList = async (req, res) => {
         vehicleModel: r.vehicleModel,
         gatePassNo: r.gatePassNo,
         priority: r.priority,
-        serviceAdvisor: advMap[String(r.serviceAdvisorId)] || "",
+        serviceAdvisor: ADVISORS[r.serviceAdvisorId] || "",
         totalItems: p.totalItems,
         totalQty: p.totalQty,
         labourTotal: labourSummary[r.jobCardId] || 0,
@@ -604,7 +601,8 @@ const getJobCardCloseList = async (req, res) => {
   } catch (error) {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
-};;
+};
+
 module.exports = {
   getNextJobCardNo,
   createJobCard,

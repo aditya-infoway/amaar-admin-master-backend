@@ -11,6 +11,12 @@ const {
 } = require("../../../../helper/index.js");
 const { getFinancialYearById } = require("../../../../helper/financialYear.js");
 const { generateGateEntryNo } = require("../../../../helper/gateEntryNo.js");
+const generateVisitorEntryNo = (companyId, financialYearId) =>
+  generateGateEntryNo(companyId, financialYearId, {
+    tableName: "visitorentry",
+    idColumn: "visitorEntryId",
+    prefixFor: "VISITOR ENTRY",
+  });
 // multer se aayi file ka relative path banane ke liye
 const getFilePath = (files, field) => {
   if (files && files[field] && files[field][0]) {
@@ -53,7 +59,7 @@ const getNextVisitorEntryNo = async (req, res) => {
     const fy = await getFinancialYearById(financialYearId, companyId);
     if (!fy) return errorResponse(res, "Invalid Financial Year.");
 
-    const generated = await generateGateEntryNo(companyId, fy.financialYearId);
+   const generated = await generateVisitorEntryNo(companyId, fy.financialYearId);
 
     return successResponse(
       res,
@@ -109,7 +115,7 @@ const createVisitorEntry = async (req, res) => {
     const fy = await getFinancialYearById(financialYearId, companyId);
     if (!fy) return errorResponse(res, "Invalid Financial Year.");
 
-    const generated = await generateGateEntryNo(companyId, fy.financialYearId);
+const generated = await generateVisitorEntryNo(companyId, fy.financialYearId);
     // ---- Entry Time hi Check-in Time banega (visitDate + entryTime combine karke) ----
     let checkInTime = new Date().toISOString();
     if (visitDate && entryTime) {

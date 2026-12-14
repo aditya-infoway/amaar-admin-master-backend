@@ -79,7 +79,7 @@ const PARTICULARS_LABELS = {
   CR: "Cash Receipt",
   BR: "Bank Receipt",
   SICR: "Sales Invoice Cash Receipt",
-SIBR: "Sales Invoice Bank Receipt",
+  SIBR: "Sales Invoice Bank Receipt",
   LCR: "Lead Cash Receipt",
   LBR: "Lead Bank Receipt",
   DCR: "Down Payment Cash Receipt",
@@ -105,6 +105,9 @@ SIBR: "Sales Invoice Bank Receipt",
   DCGST: "Debit Note CGST", DSGST: "Debit Note SGST", DIGST: "Debit Note IGST",
   SCGST: "Sales CGST", SSGST: "Sales SGST", SIGST: "Sales IGST",
   PURAC: "Purchase Account", SALAC: "Sales Account",
+    INV: "Service Invoice",
+  ICR: "Invoice Cash Receipt",
+  IBR: "Invoice Bank Receipt",
 };
 
 const getParticularsLabel = (moduleCode, oppName) => {
@@ -407,6 +410,7 @@ const getLedgerDetails = async (req, res) => {
       "narration",
       "purchaseId",
       "salesId",
+       "invoiceId",
     ];
 
     let rows;
@@ -498,6 +502,22 @@ const getLedgerDetails = async (req, res) => {
         salesBillMap[s.salesId] = s.salesInvoiceNo;
       });
     }
+        // ---- Service Invoice No ----
+    const invoiceIds = [
+      ...new Set(rows.map((r) => r.invoiceId).filter(Boolean)),
+    ];
+    let invoiceBillMap = {};
+    if (invoiceIds.length) {
+      const invoiceRows = await selectWithJoins(
+        "invoice",
+        [],
+        { invoiceId: invoiceIds, companyId, delete: 0 },
+        ["invoiceId", "invoiceNo"],
+      );
+      invoiceRows.forEach((i) => {
+        invoiceBillMap[i.invoiceId] = i.invoiceNo;
+      });
+    }
     // ---- Split: FY start → fromDate (opening calc) vs fromDate → toDate (display) ----
     const beforeRows = rows.filter(
       (r) =>
@@ -566,11 +586,13 @@ const getLedgerDetails = async (req, res) => {
         sr: list.length + 1,
         date: r.date,
         voucherNo: r.voucherNo || "-",
-        billNo: r.purchaseId
+               billNo: r.purchaseId
           ? purchaseBillMap[r.purchaseId] || "-"
           : r.salesId
             ? salesBillMap[r.salesId] || "-"
-            : "-",
+            : r.invoiceId
+              ? invoiceBillMap[r.invoiceId] || "-"
+              : "-",
         type: moduleCode,
         particulars: getParticularsLabel(moduleCode, oppName),
         debit: debit ? debit.toFixed(2) : "",

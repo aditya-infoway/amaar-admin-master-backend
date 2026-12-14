@@ -336,6 +336,7 @@ const updateVehicleEntry = async (req, res) => {
 };
 
 // ---------------- EXIT (vehicle ko OUT mark karna) ----------------
+// ---------------- EXIT (vehicle ko OUT mark karna) ----------------
 const exitVehicleEntry = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -352,7 +353,7 @@ const exitVehicleEntry = async (req, res) => {
       "vehicleentry",
       [],
       { vehicleEntryId, companyId, delete: 0 },
-      ["vehicleEntryId", "status"],
+      ["vehicleEntryId", "status", "vehicleNumber", "entryNo"],
     );
 
     if (existing.length === 0) {
@@ -361,6 +362,24 @@ const exitVehicleEntry = async (req, res) => {
 
     if (existing[0].status === "OUT") {
       return errorResponse(res, "This vehicle is already marked OUT.");
+    }
+
+    // ---- Is gate pass par koi job card open ho to exit nahi ----
+    const gatePassNo = (existing[0].entryNo || "").trim();
+    if (gatePassNo) {
+      const jobCards = await selectWithJoins(
+        "jobcard",
+        [],
+        { companyId, gatePassNo, delete: 0 },
+        ["jobCardId", "jobCardNo", "jobCardStatus"],
+      );
+      const openJobCard = jobCards.find((j) => j.jobCardStatus !== "Closed");
+      if (openJobCard) {
+        return errorResponse(
+          res,
+          `Job card ${openJobCard.jobCardNo} (Gate Pass ${gatePassNo}) is not closed yet. Close it before marking this vehicle OUT.`,
+        );
+      }
     }
 
     const exitPhotoFront = getFilePath(req.files, "exitPhotoFront");

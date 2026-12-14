@@ -30,7 +30,7 @@ module.exports = (sequelize) => {
       defaultValue: "active",
       field: "status",
     },
-     createdBy: { type: DataTypes.INTEGER, allowNull: true, field: "createdBy" },       
+    createdBy: { type: DataTypes.INTEGER, allowNull: true, field: "createdBy" },
     createdType: { type: DataTypes.STRING(20), allowNull: true, field: "createdType" },
     created: {
       type: DataTypes.DATE,
@@ -54,8 +54,19 @@ module.exports = (sequelize) => {
     tableName: "location",
     comment: "",
     indexes: [
-      { unique: true, fields: ["companyId", "locationCode"] },
-      { unique: true, fields: ["companyId", "locationName"] },
+      // sirf active (delete = 0) rows par unique, taaki deleted naam dobara use ho sake
+      {
+        name: "location_company_code_active_uq",
+        unique: true,
+        fields: ["companyId", "locationCode"],
+        where: { delete: 0 },
+      },
+      {
+        name: "location_company_name_active_uq",
+        unique: true,
+        fields: ["companyId", "locationName"],
+        where: { delete: 0 },
+      },
     ],
   };
 
