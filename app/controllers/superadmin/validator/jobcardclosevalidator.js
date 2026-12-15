@@ -13,6 +13,7 @@ const createJobCardClose = Joi.object().keys({
   financialYearId: Joi.number().required().messages({
     "any.required": "Financial Year Id is required",
   }),
+  companyId: Joi.number().allow(null, ""),
   createdBy: Joi.number().allow(null, ""),
   createdType: Joi.string().trim().allow(null, ""),
 });
