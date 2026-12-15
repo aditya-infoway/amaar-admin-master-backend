@@ -10,7 +10,7 @@ const {
 
 const { accountopeningbalance: AccountOpeningBalance } = require("../../../modelses");
 const { isProtectedGstAccount, syncDefaultGstAccounts } = require("../../../helper/gstLedger.js");
-
+const db = require("../../../modelses");
 // ---------------- Date helpers ----------------
 // Sequelize's DATEONLY type casts the value with moment.js before binding it to the
 // SQL query. moment("").format() (or moment(<garbage>).format()) returns the literal
@@ -635,7 +635,232 @@ const getSundryCreditorAccountList = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- BULK IMPORT (Excel) ----------------
+const bulkImportAccount = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const rows = Array.isArray(req.body.rows) ? req.body.rows : [];
+    const financialYearId = req.body.financialYearId || null;
+    if (!rows.length) return errorResponse(res, "No rows found in the file.");
+
+    const clean = (v) => String(v ?? "").trim();
+    const norm = (v) => clean(v).replace(/\s+/g, " ").toLowerCase();
+
+    // Group master (group table me companyId/delete ho to filter lagana)
+    const groups = await selectWithJoins("group", [], {}, ["id", "groupName"]);
+    const groupMap = new Map(groups.map((g) => [norm(g.groupName), g.id]));
+
+    // Existing accounts: name + mobile
+    const existing = await selectWithJoins(
+      "account", [], { companyId, delete: 0 }, ["accountName", "mobileNo"]
+    );
+    const existingNames = new Set(existing.map((a) => norm(a.accountName)));
+    const existingMobiles = new Set(
+      existing.map((a) => clean(a.mobileNo)).filter((m) => m && m !== "-")
+    );
+
+    const errors = [];
+    const pushErr = (r, column, reason, suggestion) =>
+      errors.push({
+        row: `Row ${r.excelRow}`,
+        excelRow: r.excelRow,
+        accountName: r.accountName || "",
+        column,
+        reason,
+        suggestion,
+      });
+
+    const REQUIRED = [
+      ["accountName", "Account Name"],
+      ["groupName", "Group"],
+      ["drOrCr", "Dr/Cr"],
+      ["countryName", "Country"],
+      ["stateName", "State"],
+      ["districtName", "District"],
+      ["talukaName", "Taluka"],
+      ["cityName", "City"],
+      ["area", "Area"],
+      ["addressLine1", "Address Line 1"],
+      ["pincode", "Pincode"],
+      ["mobileNo", "Mobile"],
+    ];
+
+    const FORMATS = [
+      ["pincode", "Pincode", /^[0-9]{6}$/, "Pincode must be 6 digits."],
+      ["mobileNo", "Mobile", /^[6-9][0-9]{9}$/, "Enter a valid 10-digit mobile number."],
+      ["phoneNo", "Phone", /^[0-9]{6,15}$/, "Enter a valid phone number (6 to 15 digits)."],
+      ["email", "Email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Enter a valid email address."],
+      ["ifscCode", "IFSC Code", /^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid IFSC code (e.g. SBIN0001234)."],
+      ["gstNo", "GST No", /^\d{2}[A-Z]{5}\d{4}[A-Z]{1}[A-Z\d]{1}Z[A-Z\d]{1}$/, "Enter a valid GST number."],
+      ["panCard", "PAN Card", /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, "Enter a valid PAN (e.g. ABCDE1234F)."],
+      ["aadharCardNo", "Aadhar Card No", /^\d{12}$/, "Aadhar number must be exactly 12 digits."],
+      ["birthdayOn", "Birthday On", DATE_ONLY_REGEX, "Use date format YYYY-MM-DD."],
+      ["anniversary", "Anniversary", DATE_ONLY_REGEX, "Use date format YYYY-MM-DD."],
+    ];
+    const UPPER = new Set(["ifscCode", "gstNo", "panCard"]);
+
+    const seenNames = new Set();
+    const seenMobiles = new Set();
+    const prepared = [];
+
+    for (const r of rows) {
+      let bad = false;
+
+      for (const [key, label] of REQUIRED) {
+        if (!clean(r[key])) {
+          pushErr(r, label, `${label} is required`, `Fill the ${label} column.`);
+          bad = true;
+        }
+      }
+      if (bad) continue;
+
+      const name = clean(r.accountName);
+      if (existingNames.has(norm(name)) || seenNames.has(norm(name))) {
+        pushErr(r, "Account Name", `"${name}" already exists`, "Use a different name, or remove the duplicate row.");
+        continue;
+      }
+
+      const mobile = clean(r.mobileNo);
+      if (existingMobiles.has(mobile)) {
+        pushErr(r, "Mobile", `Mobile "${mobile}" is already registered for another account`, "Use a different mobile number.");
+        continue;
+      }
+      if (seenMobiles.has(mobile)) {
+        pushErr(r, "Mobile", `Mobile "${mobile}" is repeated in the file`, "Each account needs a unique mobile number.");
+        continue;
+      }
+
+      const groupId = groupMap.get(norm(r.groupName));
+      if (!groupId) {
+        pushErr(r, "Group", `Group "${r.groupName}" not found`, "Select the group from the dropdown.");
+        continue;
+      }
+
+      const drOrCr = clean(r.drOrCr).toUpperCase();
+      if (!["DR", "CR"].includes(drOrCr)) {
+        pushErr(r, "Dr/Cr", `Invalid Dr/Cr "${r.drOrCr}"`, "Select DR or CR.");
+        continue;
+      }
+
+      const opening = clean(r.openingBalance) === "" ? 0 : Number(r.openingBalance);
+      if (Number.isNaN(opening) || opening < 0) {
+        pushErr(r, "Opening Balance", `Invalid opening balance "${r.openingBalance}"`, "Enter a number, 0 or more.");
+        continue;
+      }
+
+      const statusRaw = norm(r.status) || "active";
+      if (!["active", "inactive"].includes(statusRaw)) {
+        pushErr(r, "Status", `Invalid status "${r.status}"`, "Select Active or Inactive.");
+        continue;
+      }
+
+      for (const [key, label, regex, msg] of FORMATS) {
+        const val = UPPER.has(key) ? clean(r[key]).toUpperCase() : clean(r[key]);
+        if (val && !regex.test(val)) {
+          pushErr(r, label, `Invalid ${label} "${r[key]}"`, msg);
+          bad = true;
+        }
+      }
+      if (bad) continue;
+
+      seenNames.add(norm(name));
+      seenMobiles.add(mobile);
+
+      const s = (k) => clean(r[k]); // create jaise optional = "" (null nahi)
+
+      prepared.push({
+        companyId,
+        accountName: name,
+        printName: name,
+        groupId,
+        openingBalance: opening,
+        drOrCr,
+        currentBalance: opening,
+        currentDrOrCr: drOrCr,
+        countryName: s("countryName"),
+        stateName: s("stateName"),
+        districtName: s("districtName"),
+        talukaName: s("talukaName"),
+        cityName: s("cityName"),
+        area: s("area"),
+        addressLine1: s("addressLine1"),
+        addressLine2: s("addressLine2"),
+        pincode: s("pincode"),
+        phoneNo: s("phoneNo"),
+        mobileNo: mobile,
+        email: s("email"),
+        contactPersonName: s("contactPersonName"),
+        birthdayOn: normalizeDateOnly(s("birthdayOn")),
+        anniversary: normalizeDateOnly(s("anniversary")),
+        bankAccountNo: s("bankAccountNo"),
+        bankName: s("bankName"),
+        ifscCode: s("ifscCode").toUpperCase(),
+        branchName: s("branchName"),
+        gstNo: s("gstNo").toUpperCase(),
+        panCard: s("panCard").toUpperCase(),
+        aadharCardNo: s("aadharCardNo"),
+        aadharImage: "",
+        panImage: "",
+        gstImage: "",
+        status: statusRaw,
+        delete: 0,
+      });
+    }
+
+    // Koi bhi error => poori file reject
+    if (errors.length > 0) {
+      return errorResponse(
+        res,
+        `Import rejected (${errors.length} problem${errors.length > 1 ? "s" : ""}).`,
+        errors,
+      );
+    }
+
+    const t = await db.sequelize.transaction();
+    try {
+      const created = await db.account.bulkCreate(prepared, {
+        transaction: t,
+        returning: true,
+      });
+
+      // Create jaisa: FY-wise opening balance entry
+      if (financialYearId) {
+        await AccountOpeningBalance.bulkCreate(
+          created.map((acc, i) => ({
+            companyId,
+            financialYearId,
+            accountId: acc.id,
+            openingBalance: prepared[i].openingBalance,
+            drOrCr: prepared[i].drOrCr,
+            createdBy: companyId,
+            createdType: "Super Admin",
+          })),
+          { transaction: t },
+        );
+      }
+
+      await t.commit();
+    } catch (err) {
+      await t.rollback();
+      throw err;
+    }
+
+    return successResponse(
+      res,
+      { imported: prepared.length },
+      `${prepared.length} account(s) imported successfully.`,
+    );
+  } catch (error) {
+    if (error?.name === "SequelizeUniqueConstraintError") {
+      return errorResponse(res, "A mobile number in the file is already registered.");
+    }
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 module.exports = {
+  bulkImportAccount,
   createAccount,
   getAccountList,
   getAccountById,

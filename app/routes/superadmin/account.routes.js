@@ -31,7 +31,7 @@ module.exports = (app) => {
     validate(accountValidation.createAccount),
     account.createAccount,
   );
-
+  routes.post("/bulk-import", account.bulkImportAccount);
   routes.get("/list", account.getAccountList);
   routes.get("/cash/list", account.getCashAccountList);
   routes.get("/bank/list", account.getBankAccountList);
