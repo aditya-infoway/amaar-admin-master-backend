@@ -9,7 +9,7 @@ const createInvoice = Joi.object().keys({
   invoiceDate: Joi.string().required(),
   terms: Joi.string().valid("Cash", "Credit", "Bank").required(),
   partyId: Joi.number().required().messages({ "any.required": "Party is required" }),
-  invoiceNo: optionalStr, // server khud generate karta hai
+  invoiceNo: optionalStr,
   narration: optionalStr.max(500),
   dueDate: Joi.when("terms", {
     is: "Credit",
@@ -36,9 +36,29 @@ const createInvoice = Joi.object().keys({
   chequeClearDate: optionalStr,
   bankNarration: optionalStr.max(500),
 
-  labourAmount: amount.required(),
-  partsAmount: amount.required(),
-  // frontend bhejta hai, par server dobara calculate karta hai
+  labourAmount: amount,
+  partsAmount: amount,
+
+  // ✅ YEH ADD KAREIN — parts array (itemId, qty, rate)
+  parts: Joi.array()
+    .items(
+      Joi.object({
+        itemId: Joi.number().required(),
+        qty: Joi.number().greater(0).required(),
+        rate: Joi.number().greater(0).required(),
+      }),
+    )
+    .default([]),
+
+  partsRates: Joi.array()
+    .items(
+      Joi.object({
+        itemId: Joi.number().required(),
+        rate: Joi.number().greater(0).required(),
+      }),
+    )
+    .default([]),
+
   cgst: amount,
   sgst: amount,
   igst: amount,

@@ -13,7 +13,7 @@ const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
 const { updateAccountBalance } = require("../../../helper/accountBalance.js");
 const { htmlToPdf } = require("../../../helper/pdfBrowser.js");
-const { buildServiceInvoiceHtml } = require("../../../helper/serviceInvoiceHtml.js");
+const { buildServiceInvoiceHtml, buildServiceInvoiceHtml2 } = require("../../../helper/serviceInvoiceHtml.js");
 const db = require("../../../modelses");
 const { Op } = db.Sequelize;
 const GST_PCT = 18;
@@ -63,7 +63,7 @@ const createInvoice = async (req, res) => {
     const {
       financialYearId, jobCardId, invoiceDate, terms, partyId, dueDate, narration,
       cashAccountId, bankAccountId, paymentMode, chequeNo, chequeDate, chequeClearDate,
-      bankNarration, labourAmount, partsAmount, createdBy, createdType,
+      bankNarration, parts, createdBy, createdType,
     } = req.body;
 
     const fy = await getFinancialYearById(financialYearId, companyId);
@@ -94,19 +94,93 @@ const createInvoice = async (req, res) => {
     if (companyRows.length === 0) return errorResponse(res, "Company details not found.");
 
     // ---- GST server par calculate ----
-    const taxableValue = round2(Number(labourAmount) + Number(partsAmount));
-    if (taxableValue <= 0) return errorResponse(res, "Invoice amount must be greater than 0.");
+  const parseTax = (s) => parseFloat(String(s ?? "").replace("%", "")) || 0;
 
-    const isSameState =
-      !!companyRows[0].state && !!party.stateName &&
-      normalizeState(companyRows[0].state) === normalizeState(party.stateName);
+// ---- Job card me issue hue items (Return ignore) ----
+const heads = await selectWithJoins(
+  "partsissue", [], { companyId, jobCardId, delete: 0 }, ["partsIssueId", "requestType"]
+);
+const issueIds = heads.filter((h) => h.requestType !== "Return").map((h) => h.partsIssueId);
+const issuedMap = new Map();
+if (issueIds.length) {
+  const lines = await selectWithJoins(
+    "partsissueitem", [], { partsIssueId: issueIds, companyId, delete: 0 }, ["itemId", "qty"]
+  );
+  lines.forEach((l) =>
+    issuedMap.set(Number(l.itemId), (issuedMap.get(Number(l.itemId)) || 0) + (Number(l.qty) || 0))
+  );
+}
 
-    const gst = round2((taxableValue * GST_PCT) / 100);
-    const cgstAmount = isSameState ? round2(gst / 2) : 0;
-    const sgstAmount = cgstAmount;
-    const igstAmount = isSameState ? 0 : gst;
-    const gstAmount = round2(cgstAmount + sgstAmount + igstAmount);
-    const grandTotal = round2(taxableValue + gstAmount);
+// ---- Parts: item + qty + rate frontend se, tax item master se ----
+const reqParts = Array.isArray(parts) ? parts : [];
+const itemIds = [...new Set(reqParts.map((p) => Number(p.itemId)))];
+const masters = itemIds.length
+  ? await selectWithJoins(
+      "itemmaster", [], { itemId: itemIds, companyId, delete: 0 },
+      ["itemId", "itemCode", "itemName", "hsnCode", "unit", "taxSlab"]
+    )
+  : [];
+const masterMap = new Map(masters.map((m) => [Number(m.itemId), m]));
+
+const partLines = [];
+const seenItems = new Set();
+for (const p of reqParts) {
+  const itemId = Number(p.itemId);
+  const m = masterMap.get(itemId);
+  if (!m) return errorResponse(res, "One or more selected items were not found.");
+  if (seenItems.has(itemId)) return errorResponse(res, `Item ${m.itemCode} is added twice.`);
+  seenItems.add(itemId);
+
+  const qty = Number(p.qty);
+  const rate = Number(p.rate);
+  if (!(qty > 0)) return errorResponse(res, `Qty is required for item ${m.itemCode}.`);
+  if (!(rate > 0)) return errorResponse(res, `Rate is required for item ${m.itemCode}.`);
+
+  const issuedQty = issuedMap.get(itemId) || 0;
+  if (issuedQty <= 0) return errorResponse(res, `Item ${m.itemCode} was not issued for this Job Card.`);
+  if (qty > issuedQty) return errorResponse(res, `Qty for item ${m.itemCode} cannot exceed issued qty (${issuedQty}).`);
+
+  const amount = round2(qty * rate);
+  const taxPct = parseTax(m.taxSlab);
+  partLines.push({
+    itemId, itemCode: m.itemCode || "", itemName: m.itemName || "",
+    hsnCode: m.hsnCode || "", unit: m.unit || "",
+    qty, rate: round2(rate), amount, taxPct,
+    taxAmount: round2((amount * taxPct) / 100),
+  });
+}
+const partsAmount = round2(partLines.reduce((s, l) => s + l.amount, 0));
+const partsTax = round2(partLines.reduce((s, l) => s + l.taxAmount, 0));
+
+// ---- Labour: taxable + tax (partsissuelabour se) ----
+const labRowsAll = await db.partsissuelabour.findAll({
+  where: { companyId, jobCardId, delete: 0 }, raw: true,
+});
+let labourAmount = 0, labourTax = 0;
+labRowsAll.forEach((r) => {
+  const total = Number(r.total) || 0;
+  const taxable = Number(r.amount ?? r.taxableAmount ?? total) || 0;
+  labourAmount += taxable;
+  labourTax += Math.max(total - taxable, 0);
+});
+labourAmount = round2(labourAmount);
+labourTax = round2(labourTax);
+
+// ---- GST ----
+const taxableValue = round2(labourAmount + partsAmount);
+if (taxableValue <= 0) return errorResponse(res, "Invoice amount must be greater than 0.");
+
+const isSameState =
+  !!companyRows[0].state && !!party.stateName &&
+  normalizeState(companyRows[0].state) === normalizeState(party.stateName);
+
+const gst = round2(partsTax + labourTax);
+const cgstAmount = isSameState ? round2(gst / 2) : 0;
+const sgstAmount = cgstAmount;
+const igstAmount = isSameState ? 0 : gst;
+const gstAmount = round2(cgstAmount + sgstAmount + igstAmount);
+const grandTotal = round2(taxableValue + gstAmount);
+const effectivePct = taxableValue > 0 ? round2((gstAmount / taxableValue) * 100) : 0;
 
     const invoiceNo = await nextInvoiceNo(companyId, fy.financialYearId);
     const isCheque = terms === "Bank" && paymentMode === "CHEQUE";
@@ -125,7 +199,7 @@ const createInvoice = async (req, res) => {
       labourAmount: round2(labourAmount),
       partsAmount: round2(partsAmount),
       taxableValue,
-      gstPct: GST_PCT,
+   gstPct: effectivePct,
       gstAmount,
       cgstAmount,
       sgstAmount,
@@ -142,7 +216,15 @@ const createInvoice = async (req, res) => {
       createdType,
       delete: 0,
     });
-
+for (const l of partLines) {
+  await saveModel("invoiceitem", {
+    companyId, invoiceId: invoice.invoiceId,
+    itemId: l.itemId, itemCode: l.itemCode, itemName: l.itemName,
+    hsnCode: l.hsnCode, unit: l.unit,
+    qty: l.qty, rate: l.rate, amount: l.amount,
+    taxPct: l.taxPct, taxAmount: l.taxAmount, delete: 0,
+  });
+}
     const common = {
       companyId,
       financialYearId: fy.financialYearId,
@@ -336,7 +418,11 @@ const getInvoiceById = async (req, res) => {
     const receiveId = inv.terms === "Cash" ? inv.cashAccountId
       : inv.terms === "Bank" ? inv.bankAccountId : null;
     const receiveAcc = receiveId ? await findAccount(receiveId, companyId) : null;
-
+const parts = await selectWithJoins(
+  "invoiceitem", [], { invoiceId: inv.invoiceId, companyId, delete: 0 },
+  ["invoiceItemId", "itemCode", "itemName", "hsnCode", "unit", "qty", "rate", "amount", "taxPct"],
+  [["invoiceItemId", "ASC"]]
+);
     return successResponse(
       res,
       {
@@ -392,7 +478,7 @@ const buildInvoiceQr = async (companyId, invoiceId) => {
   return QRCode.toDataURL(url, { margin: 1, width: 300, errorCorrectionLevel: "L" });
 };
 
-const buildServiceInvoicePdf = async (companyId, invoiceId) => {
+const buildServiceInvoicePdf = async (companyId, invoiceId, variant = "print1") => {
   const [inv] = await selectWithJoins(
     "invoice", [],
     { invoiceId, companyId, delete: 0 },
@@ -457,91 +543,74 @@ const buildServiceInvoicePdf = async (companyId, invoiceId) => {
     console.error("invoice print: company fetch failed:", e.message);
   }
 
-  // ---------- Items: parts (item wise, bina rate) + labour (code wise) ----------
   const taxPct = Number(inv.gstPct) || GST_PCT;
 
-  // price null ho to rate/amount PDF me khali dikhega
-  const mkLine = ({ type = "part", itemCode = "", hsnCode = "", desc, uom = "NOS", qty = 1, price = null }) => {
+  const mkLine = ({ type = "part", itemCode = "", hsnCode = "", desc, uom = "NOS", qty = 1, price = null, linePct }) => {
+    const pct = linePct ?? taxPct;
     const hasPrice = price !== null;
     const amount = hasPrice ? round2(qty * price) : null;
     return {
-      type,
-      itemCode,
-      hsnCode,
-      itemDescription: desc,
-      uom,
-      qty,
+      type, itemCode, hsnCode, itemDescription: desc, uom, qty,
       basicPrice: hasPrice ? round2(price) : null,
       amount,
       taxableAmount: amount,
-      taxPct,
-      taxAmount: hasPrice ? round2((amount * taxPct) / 100) : 0,
+      taxPct: pct,
+      taxAmount: hasPrice ? round2((amount * pct) / 100) : 0,
     };
   };
 
-  // ---- Parts: issue - return = net qty ----
+  let items = [];
+
+  // ============================================================
+  // ✅ VARIANT: PRINT 2 → Job Card Income + Rate
+  // ============================================================
+if (variant === "print2") {
+  // ============ PRINT 2: Parts + Labour (Rate & Amount filled) ============
+
+  // ---- PARTS: invoiceitem se (rate ke saath) ----
   const partsItems = [];
-  const heads = await selectWithJoins(
-    "partsissue", [], { companyId, jobCardId: inv.jobCardId, delete: 0 },
-    ["partsIssueId", "requestType"],
+  const savedParts = await selectWithJoins(
+    "invoiceitem", [], { invoiceId, companyId, delete: 0 },
+    ["itemCode", "itemName", "hsnCode", "unit", "qty", "rate", "taxPct"],
+    [["invoiceItemId", "ASC"]]
   );
-  if (heads.length) {
-    const typeById = {};
-    heads.forEach((h) => (typeById[h.partsIssueId] = h.requestType));
 
-    const lines = await selectWithJoins(
-      "partsissueitem", [],
-      { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 },
-      ["partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit", "qty"],
-    );
-
-    const byItem = new Map();
-    lines.forEach((l) => {
-      const q = Number(l.qty) || 0;
-      const cur = byItem.get(l.itemId) || {
-        itemCode: l.itemCode || "", hsnCode: l.hsnCode || "",
-        desc: l.itemName || "", uom: l.unit || "NOS", net: 0,
-      };
-      cur.net += typeById[l.partsIssueId] === "Return" ? -q : q;
-      byItem.set(l.itemId, cur);
+  savedParts.forEach((p) => {
+    const qty = Number(p.qty) || 0;
+    const rate = Number(p.rate) || 0;
+    const amount = round2(qty * rate);
+    const pct = Number(p.taxPct) || taxPct;
+    partsItems.push({
+      type: "part",
+      itemCode: p.itemCode || "",
+      hsnCode: p.hsnCode || "",
+      itemDescription: p.itemName || "",
+      uom: p.unit || "NOS",
+      qty,
+      basicPrice: round2(rate),   // ✅ Rate column me
+      amount,                     // ✅ Amount column me
+      taxableAmount: amount,
+      taxPct: pct,
+      taxAmount: round2((amount * pct) / 100),
     });
+  });
 
-    byItem.forEach((p) => {
-      if (p.net > 0) {
-        partsItems.push(mkLine({
-          type: "part", itemCode: p.itemCode, hsnCode: p.hsnCode,
-          desc: p.desc, uom: p.uom, qty: p.net,
-        }));
-      }
-    });
-  }
-
-  // parts ka koi item na mile par partsAmount ho, to ek total line
-  if (!partsItems.length && Number(inv.partsAmount) > 0) {
-    partsItems.push(mkLine({ type: "part", desc: "Parts Charges", price: Number(inv.partsAmount) }));
-  }
-
-  // ---- Labour: code wise ----
-   // ---- Labour: code wise ----
+  // ---- LABOUR: partsissuelabour se ----
   let labourItems = [];
   const labRows = await db.partsissuelabour.findAll({
     where: { companyId, jobCardId: inv.jobCardId, delete: 0 },
     order: [["partsIssueLabourId", "ASC"]],
-    raw: true, // saare columns
+    raw: true,
   });
 
   if (labRows.length) {
     const ids = [...new Set(labRows.map((r) => r.labourCodeId))];
     const masters = await db.labourcode.findAll({
       where: { companyId, labourCodeId: { [Op.in]: ids } },
-      raw: true, // saare columns
+      raw: true,
     });
     const mById = Object.fromEntries(masters.map((m) => [Number(m.labourCodeId), m]));
 
-    // pehli baar actual column naam dekhne ke liye (HSN confirm hone ke baad hata dena)
-  
-
-    // HSN pehle issue wali row se, nahi to labour master se
     const pickHsn = (...objs) => {
       for (const o of objs) {
         const v = o?.hsnCode ?? o?.hsnSacCode ?? o?.hsnCodeNo ?? o?.hsn ?? o?.sacCode;
@@ -552,27 +621,158 @@ const buildServiceInvoicePdf = async (companyId, invoiceId) => {
 
     labRows.forEach((r) => {
       const m = mById[Number(r.labourCodeId)] || {};
-      labourItems.push(mkLine({
+      const total = Number(r.total) || 0;
+      const taxable = Number(r.amount ?? r.taxableAmount ?? total) || 0;
+      const pct = taxable > 0 ? round2(((total - taxable) / taxable) * 100) : 0;
+      labourItems.push({
         type: "labour",
         itemCode: m.labourCode || "",
         hsnCode: pickHsn(r, m),
+        itemDescription: m.labourName || "Labour Charges",
         uom: r.unit || m.unit || m.unitName || "NOS",
-        desc: m.labourName || "Labour Charges",
-        price: Number(r.total) || 0,
-      }));
+        qty: 1,
+        basicPrice: round2(taxable),   // ✅ Rate column me
+        amount: round2(taxable),       // ✅ Amount column me
+        taxableAmount: round2(taxable),
+        taxPct: pct,
+        taxAmount: round2((taxable * pct) / 100),
+      });
     });
   }
 
-  // labour lines ka total invoice se match na ho to ek total line
-  const labourSum = round2(labourItems.reduce((s, i) => s + (i.amount || 0), 0));
-  if (Math.abs(labourSum - Number(inv.labourAmount)) > 0.05) {
-    labourItems = Number(inv.labourAmount) > 0
-      ? [mkLine({ type: "labour", desc: "Labour Charges", price: Number(inv.labourAmount) })]
-      : [];
+  // fallback: agar labour rows empty ho par invoice me labourAmount ho
+  if (!labourItems.length && Number(inv.labourAmount) > 0) {
+    const amt = Number(inv.labourAmount);
+    labourItems.push({
+      type: "labour",
+      itemCode: "",
+      hsnCode: "",
+      itemDescription: "Labour Charges",
+      uom: "NOS",
+      qty: 1,
+      basicPrice: round2(amt),
+      amount: round2(amt),
+      taxableAmount: round2(amt),
+      taxPct,
+      taxAmount: round2((amt * taxPct) / 100),
+    });
   }
 
-  const items = [...partsItems, ...labourItems];
+  items = [...partsItems, ...labourItems];
+}
+  // ============================================================
+  // ✅ VARIANT: PRINT 1 → Parts + Labour (Purana logic)
+  // ============================================================
+  else {
+    // ---- Parts: invoiceitem se (agar hai) ----
+    const partsItems = [];
+    const savedParts = await selectWithJoins(
+      "invoiceitem", [], { invoiceId, companyId, delete: 0 },
+      ["itemCode", "itemName", "hsnCode", "unit", "qty", "rate", "taxPct"],
+      [["invoiceItemId", "ASC"]]
+    );
+    savedParts.forEach((p) =>
+      partsItems.push(mkLine({
+        type: "part", itemCode: p.itemCode || "", hsnCode: p.hsnCode || "",
+        desc: p.itemName || "", uom: p.unit || "NOS",
+        qty: Number(p.qty), price: Number(p.rate), linePct: Number(p.taxPct) || 0,
+      }))
+    );
 
+    // ---- Parts fallback: partsissue se ----
+    const heads = await selectWithJoins(
+      "partsissue", [], { companyId, jobCardId: inv.jobCardId, delete: 0 },
+      ["partsIssueId", "requestType"],
+    );
+    if (!partsItems.length && heads.length) {
+      const typeById = {};
+      heads.forEach((h) => (typeById[h.partsIssueId] = h.requestType));
+
+      const lines = await selectWithJoins(
+        "partsissueitem", [],
+        { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 },
+        ["partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit", "qty"],
+      );
+
+      const byItem = new Map();
+      lines.forEach((l) => {
+        const q = Number(l.qty) || 0;
+        const cur = byItem.get(l.itemId) || {
+          itemCode: l.itemCode || "", hsnCode: l.hsnCode || "",
+          desc: l.itemName || "", uom: l.unit || "NOS", net: 0,
+        };
+        cur.net += typeById[l.partsIssueId] === "Return" ? -q : q;
+        byItem.set(l.itemId, cur);
+      });
+
+      byItem.forEach((p) => {
+        if (p.net > 0) {
+          partsItems.push(mkLine({
+            type: "part", itemCode: p.itemCode, hsnCode: p.hsnCode,
+            desc: p.desc, uom: p.uom, qty: p.net,
+          }));
+        }
+      });
+    }
+
+    // agar partsItems khali par partsAmount > 0 → ek total line
+    if (!partsItems.length && Number(inv.partsAmount) > 0) {
+      partsItems.push(mkLine({ type: "part", desc: "Parts Charges", price: Number(inv.partsAmount) }));
+    }
+
+    // ---- Labour: partsissuelabour se ----
+    let labourItems = [];
+    const labRows = await db.partsissuelabour.findAll({
+      where: { companyId, jobCardId: inv.jobCardId, delete: 0 },
+      order: [["partsIssueLabourId", "ASC"]],
+      raw: true,
+    });
+
+    if (labRows.length) {
+      const ids = [...new Set(labRows.map((r) => r.labourCodeId))];
+      const masters = await db.labourcode.findAll({
+        where: { companyId, labourCodeId: { [Op.in]: ids } },
+        raw: true,
+      });
+      const mById = Object.fromEntries(masters.map((m) => [Number(m.labourCodeId), m]));
+
+      const pickHsn = (...objs) => {
+        for (const o of objs) {
+          const v = o?.hsnCode ?? o?.hsnSacCode ?? o?.hsnCodeNo ?? o?.hsn ?? o?.sacCode;
+          if (v) return String(v);
+        }
+        return "";
+      };
+
+      labRows.forEach((r) => {
+        const m = mById[Number(r.labourCodeId)] || {};
+        const total = Number(r.total) || 0;
+        const taxable = Number(r.amount ?? r.taxableAmount ?? total) || 0;
+        const pct = taxable > 0 ? round2(((total - taxable) / taxable) * 100) : 0;
+        labourItems.push(mkLine({
+          type: "labour",
+          itemCode: m.labourCode || "",
+          hsnCode: pickHsn(r, m),
+          uom: r.unit || m.unit || m.unitName || "NOS",
+          desc: m.labourName || "Labour Charges",
+          price: taxable,
+          linePct: pct,
+        }));
+      });
+    }
+
+    // labour total invoice se match na ho → ek total line
+    const labourSum = round2(labourItems.reduce((s, i) => s + (i.amount || 0), 0));
+    if (Math.abs(labourSum - Number(inv.labourAmount)) > 0.05) {
+      labourItems = Number(inv.labourAmount) > 0
+        ? [mkLine({ type: "labour", desc: "Labour Charges", price: Number(inv.labourAmount) })]
+        : [];
+    }
+
+    items = [...partsItems, ...labourItems];
+  }
+
+  // ---- Sale object ----
   const sale = {
     invoiceNo: inv.invoiceNo,
     invoiceDate: inv.invoiceDate,
@@ -591,6 +791,7 @@ const buildServiceInvoicePdf = async (companyId, invoiceId) => {
     grandTotal: inv.grandTotal,
   };
 
+  // ---- QR ----
   let qr = "";
   try {
     qr = await buildInvoiceQr(companyId, invoiceId);
@@ -598,15 +799,13 @@ const buildServiceInvoicePdf = async (companyId, invoiceId) => {
     console.error("invoice print: QR generate failed:", e.message);
   }
 
-  const html = buildServiceInvoiceHtml({
-    company,
-    party,
-    sale,
-    items,
-    isSameState: Number(inv.igstAmount) === 0,
-    qr,
-    shippingAddress: party.address,
-  });
+  // ---- HTML select (variant ke hisaab se) ----
+  const isSameState = Number(inv.igstAmount) === 0;
+
+  const html = variant === "print2"
+    ? buildServiceInvoiceHtml2({ company, party, sale, items, isSameState, qr })
+    : buildServiceInvoiceHtml({ company, party, sale, items, isSameState, qr, shippingAddress: party.address });
+
   const pdf = await htmlToPdf(html);
   const safeName = String(inv.invoiceNo || invoiceId).replace(/[^\w.-]+/g, "-");
   return { pdf, safeName };
@@ -634,6 +833,19 @@ const printInvoice = async (req, res) => {
   }
 };
 
+const printInvoice2 = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    const invoiceId = Number(req.params.id);
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const result = await buildServiceInvoicePdf(companyId, invoiceId, "print2");
+    if (result.error) return errorResponse(res, result.error);
+    return sendPdf(res, result);
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 // QR scan wala public link (login nahi chahiye, signature se verify)
 const publicInvoicePdf = async (req, res) => {
   try {
@@ -665,5 +877,6 @@ module.exports = {
   getInvoiceList,
   getInvoiceById,
   printInvoice,
+  printInvoice2,
   publicInvoicePdf,
 };

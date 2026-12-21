@@ -22,6 +22,7 @@ routes.use(superAdminAuth);
 routes.get("/next-no", invoice.getNextInvoiceNo);
 routes.get("/list", invoice.getInvoiceList);
 routes.get("/print/:id", invoice.printInvoice);
+routes.get("/print2/:id", invoice.printInvoice2);
 routes.get("/:id", invoice.getInvoiceById);
 routes.post("/create", validate(invoiceValidation.createInvoice), invoice.createInvoice);
 

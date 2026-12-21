@@ -8,7 +8,7 @@ const JobCardClose = db.jobcardclose;
 const PartsIssueLabour = db.partsissuelabour;
 const LabourCode = db.labourcode;
 const { Op } = db.Sequelize;
-
+const parseTax = (s) => parseFloat(String(s ?? "").replace("%", "")) || 0;
 // job card ka parts (issue - return) + labour
 const buildJobCardData = async (companyId, jobCardId) => {
   const heads = await selectWithJoins(
@@ -36,6 +36,15 @@ const buildJobCardData = async (companyId, jobCardId) => {
       byItem.set(l.itemId, cur);
     });
     parts = [...byItem.values()].map((p) => ({ ...p, netQty: p.issuedQty - p.returnedQty }));
+      const masterItems = parts.length
+      ? await selectWithJoins(
+          "itemmaster", [], { itemId: parts.map((p) => p.itemId), companyId, delete: 0 },
+          ["itemId", "taxSlab"],
+        )
+      : [];
+    const taxMap = new Map(masterItems.map((m) => [Number(m.itemId), parseTax(m.taxSlab)]));
+    parts = parts.map((p) => ({ ...p, taxPct: taxMap.get(p.itemId) || 0 }));
+  
   }
 
   const labRows = await PartsIssueLabour.findAll({
@@ -52,16 +61,21 @@ const buildJobCardData = async (companyId, jobCardId) => {
       })
     : [];
   const mById = new Map(masters.map((m) => [Number(m.labourCodeId), m]));
+ // column naam check karne ke liye, baad me hata dena
+
   const labour = labRows.map((r) => {
     const m = mById.get(Number(r.labourCodeId)) || {};
+    const total = Number(r.total) || 0;
+    const taxable = Number(r.amount ?? r.taxableAmount ?? total) || 0;
     return {
       id: r.partsIssueLabourId,
       labourCode: m.labourCode || "",
       labourName: m.labourName || "",
-      amount: Number(r.total) || 0,
+      amount: total,
+      taxable,
+      taxAmount: Number(Math.max(total - taxable, 0).toFixed(2)),
     };
   });
-
   return { parts, labour };
 };
 
