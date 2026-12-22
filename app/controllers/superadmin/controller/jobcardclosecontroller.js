@@ -19,24 +19,42 @@ const buildJobCardData = async (companyId, jobCardId) => {
 
   let parts = [];
   if (heads.length) {
-    const lines = await selectWithJoins(
-      "partsissueitem", [],
-      { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 },
-      ["partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit", "qty"],
-    );
+    const where = { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 };
+
+    const [lines, issuedRows, returnedRows] = await Promise.all([
+      selectWithJoins("partsissueitem", [], where,
+        ["partsIssueItemId", "partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit"]),
+      selectWithJoins("itemissue", [], where, ["partsIssueItemId", "qty"]),
+      selectWithJoins("itemreturn", [], where, ["partsIssueItemId", "qty"]),
+    ]);
+
+    const sumByLine = (rows) => {
+      const m = {};
+      rows.forEach((r) => {
+        m[r.partsIssueItemId] = (m[r.partsIssueItemId] || 0) + (Number(r.qty) || 0);
+      });
+      return m;
+    };
+    const issuedByLine = sumByLine(issuedRows);
+    const returnedByLine = sumByLine(returnedRows);
+
     const byItem = new Map();
     lines.forEach((l) => {
-      const q = Number(l.qty) || 0;
+      const isReturn = typeById[l.partsIssueId] === "Return";
+      const q = (isReturn ? returnedByLine : issuedByLine)[l.partsIssueItemId] || 0;
+      if (!q) return; // store manager ne issue/accept nahi kiya to skip
+
       const cur = byItem.get(l.itemId) || {
         itemId: Number(l.itemId), itemCode: l.itemCode || "", itemName: l.itemName || "",
         hsnCode: l.hsnCode || "", unit: l.unit || "", issuedQty: 0, returnedQty: 0,
       };
-      if (typeById[l.partsIssueId] === "Return") cur.returnedQty += q;
+      if (isReturn) cur.returnedQty += q;
       else cur.issuedQty += q;
       byItem.set(l.itemId, cur);
     });
     parts = [...byItem.values()].map((p) => ({ ...p, netQty: p.issuedQty - p.returnedQty }));
-      const masterItems = parts.length
+
+    const masterItems = parts.length
       ? await selectWithJoins(
           "itemmaster", [], { itemId: parts.map((p) => p.itemId), companyId, delete: 0 },
           ["itemId", "taxSlab"],
@@ -44,7 +62,6 @@ const buildJobCardData = async (companyId, jobCardId) => {
       : [];
     const taxMap = new Map(masterItems.map((m) => [Number(m.itemId), parseTax(m.taxSlab)]));
     parts = parts.map((p) => ({ ...p, taxPct: taxMap.get(p.itemId) || 0 }));
-  
   }
 
   const labRows = await PartsIssueLabour.findAll({
@@ -61,7 +78,6 @@ const buildJobCardData = async (companyId, jobCardId) => {
       })
     : [];
   const mById = new Map(masters.map((m) => [Number(m.labourCodeId), m]));
- // column naam check karne ke liye, baad me hata dena
 
   const labour = labRows.map((r) => {
     const m = mById.get(Number(r.labourCodeId)) || {};

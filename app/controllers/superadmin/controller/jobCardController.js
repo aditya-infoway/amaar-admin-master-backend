@@ -326,7 +326,38 @@ const deleteJobCard = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+// store manager ne jo actually issue / return kiya, wahi qty
+const getActualPartLines = async (companyId, heads) => {
+  if (!heads.length) return [];
 
+  const where = { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 };
+
+  const [lines, issuedRows, returnedRows] = await Promise.all([
+    selectWithJoins("partsissueitem", [], where,
+      ["partsIssueItemId", "partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit"]),
+    selectWithJoins("itemissue", [], where, ["partsIssueItemId", "qty"]),
+    selectWithJoins("itemreturn", [], where, ["partsIssueItemId", "qty"]),
+  ]);
+
+  const sumByLine = (rows) => {
+    const m = {};
+    rows.forEach((r) => {
+      m[r.partsIssueItemId] = (m[r.partsIssueItemId] || 0) + (Number(r.qty) || 0);
+    });
+    return m;
+  };
+  const issued = sumByLine(issuedRows);
+  const returned = sumByLine(returnedRows);
+  const typeById = new Map(heads.map((h) => [Number(h.partsIssueId), h.requestType]));
+
+  return lines
+    .map((l) => ({
+      ...l,
+      qty:
+        (typeById.get(Number(l.partsIssueId)) === "Return" ? returned : issued)[l.partsIssueItemId] || 0,
+    }))
+    .filter((l) => l.qty > 0); // jo issue nahi hua wo hata do
+};
 // ---------------- CLOSE DETAILS (parts net + labour) ----------------
 const getJobCardCloseDetails = async (req, res) => {
   try {
@@ -344,11 +375,7 @@ const getJobCardCloseDetails = async (req, res) => {
 
     let parts = [];
     if (heads.length) {
-      const lines = await selectWithJoins(
-        "partsissueitem", [],
-        { partsIssueId: heads.map((h) => h.partsIssueId), companyId, delete: 0 },
-        ["partsIssueId", "itemId", "itemCode", "itemName", "hsnCode", "unit", "qty"],
-      );
+          const lines = await getActualPartLines(companyId, heads);
       const byItem = new Map();
       lines.forEach((l) => {
         const q = Number(l.qty) || 0;
@@ -485,19 +512,7 @@ const getJobCardCloseList = async (req, res) => {
       typeById[h.partsIssueId] = h.requestType;
     });
 
-    let partsLines = [];
-    if (heads.length) {
-      partsLines = await selectWithJoins(
-        "partsissueitem",
-        [],
-        {
-          partsIssueId: heads.map((h) => h.partsIssueId),
-          companyId,
-          delete: 0,
-        },
-        ["partsIssueId", "itemId", "qty"],
-      );
-    }
+    const partsLines = await getActualPartLines(companyId, heads);
 
     // jobCardId -> { totalItems (unique), totalQty (net) }
     const partsSummary = {};
