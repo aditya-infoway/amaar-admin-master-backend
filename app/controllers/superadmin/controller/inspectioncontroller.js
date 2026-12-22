@@ -12,7 +12,7 @@ const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
 const fs = require("fs");
 const plain = (r) => (r && r.toJSON ? r.toJSON() : r);
-
+const { Op } = require("sequelize");
 const FIELDS = [
   "inspectionId", "companyId", "financialYearId", "inspectionNo", "gatePassNo",
   "inspectionDate", "inspectionTime", "customerName", "vehicleNumber",
@@ -171,14 +171,30 @@ const createInspection = async (req, res) => {
 };
 
 // ---------------- LIST ----------------
+// ---------------- LIST ----------------
 const getInspectionList = async (req, res) => {
   try {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { financialYearId } = req.query;
+    const { financialYearId, excludeJobCard, jobCardId } = req.query;
     const where = { companyId, delete: 0 };
     if (financialYearId) where.financialYearId = financialYearId;
+
+    // sirf Job Card form ke dropdown ke liye: jinka job card ban chuka hai wo hata do
+    // (edit mode me current job card ka inspection list me rehna chahiye)
+    if (excludeJobCard) {
+      const jobCardWhere = { companyId, delete: 0 };
+      if (jobCardId) jobCardWhere.jobCardId = { [Op.ne]: Number(jobCardId) };
+
+      const jobCards = await selectWithJoins(
+        "jobcard", [], jobCardWhere, ["inspectionId"]
+      );
+      const usedIds = [
+        ...new Set((jobCards || []).map((j) => Number(plain(j).inspectionId)).filter(Boolean)),
+      ];
+      if (usedIds.length) where.inspectionId = { [Op.notIn]: usedIds };
+    }
 
     const list = ((await selectWithJoins(
       "inspection", [], where, FIELDS, [["inspectionId", "DESC"]]

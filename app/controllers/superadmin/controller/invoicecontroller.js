@@ -418,11 +418,51 @@ const getInvoiceById = async (req, res) => {
     const receiveId = inv.terms === "Cash" ? inv.cashAccountId
       : inv.terms === "Bank" ? inv.bankAccountId : null;
     const receiveAcc = receiveId ? await findAccount(receiveId, companyId) : null;
-const parts = await selectWithJoins(
-  "invoiceitem", [], { invoiceId: inv.invoiceId, companyId, delete: 0 },
-  ["invoiceItemId", "itemCode", "itemName", "hsnCode", "unit", "qty", "rate", "amount", "taxPct"],
-  [["invoiceItemId", "ASC"]]
-);
+    const parts = await selectWithJoins(
+      "invoiceitem", [], { invoiceId: inv.invoiceId, companyId, delete: 0 },
+      ["invoiceItemId", "itemCode", "itemName", "hsnCode", "unit", "qty", "rate", "amount", "taxPct"],
+      [["invoiceItemId", "ASC"]]
+    );
+
+    // 👇 labour fetch karo (table name confirm karo)
+      // ---- Labour: partsissuelabour se (job card ke saath) ----
+    let labour = [];
+    if (inv.jobCardId) {
+      const labRows = await db.partsissuelabour.findAll({
+        where: { companyId, jobCardId: inv.jobCardId, delete: 0 },
+        order: [["partsIssueLabourId", "ASC"]],
+        raw: true,
+      });
+
+      if (labRows.length) {
+        const ids = [...new Set(labRows.map((r) => r.labourCodeId))];
+        const masters = await db.labourcode.findAll({
+          where: { companyId, labourCodeId: { [Op.in]: ids } },
+          raw: true,
+        });
+        const mById = Object.fromEntries(
+          masters.map((m) => [Number(m.labourCodeId), m])
+        );
+
+        labour = labRows.map((r) => {
+          const m = mById[Number(r.labourCodeId)] || {};
+          const total = Number(r.total) || 0;
+          const taxable = Number(r.amount ?? r.taxableAmount ?? total) || 0;
+          const taxAmount = Math.max(total - taxable, 0);
+          const taxPct =
+            taxable > 0 ? round2((taxAmount / taxable) * 100) : 0;
+          return {
+            invoiceLabourId: r.partsIssueLabourId,
+            labourCode: m.labourCode || "",
+            labourName: m.labourName || "Labour Charges",
+            taxable: round2(taxable),
+            taxPct,
+            taxAmount: round2(taxAmount),
+            amount: round2(total),
+          };
+        });
+      }
+    }
     return successResponse(
       res,
       {
@@ -433,6 +473,8 @@ const parts = await selectWithJoins(
         partyAddress: party.addressLine1 || "",
         partyState: party.stateName || "",
         receiveAccountName: receiveAcc?.accountName || "",
+            parts: parts || [],
+               labour: labour || [],  
       },
       "Invoice fetched successfully"
     );
