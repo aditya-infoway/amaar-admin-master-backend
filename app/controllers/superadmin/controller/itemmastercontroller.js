@@ -301,6 +301,27 @@ const getNextItemCode = async (req, res) => {
 //   }
 // };
 // ---------------- CREATE ----------------
+// Set ke child items: koi bhi unit, bas isi company ke aur non-deleted
+const validateSetChildren = async (companyId, setChildItemIds, selfId = null) => {
+  const ids = [
+    ...new Set((Array.isArray(setChildItemIds) ? setChildItemIds : []).map(Number)),
+  ].filter(Boolean);
+
+  if (ids.length === 0) return { error: "Please select at least one set item." };
+
+  if (selfId && ids.includes(Number(selfId))) {
+    return { error: "An item cannot be added to its own set." };
+  }
+
+  const rows = await selectWithJoins(
+    "itemmaster", [], { companyId, delete: 0, itemId: ids }, ["itemId"]
+  );
+  if (rows.length !== ids.length) {
+    return { error: "Some selected set items are invalid." };
+  }
+
+  return { ids };
+};
 // ---------------- CREATE ----------------
 const createItemMaster = async (req, res) => {
   try {
@@ -382,37 +403,11 @@ const createItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
- let existingSetCount = 0;
+    let childIds = [];
     if (isSet) {
-      const existingSets = await selectWithJoinsV2(
-        "itemmaster", [],
-        { 'itemmaster."companyId"': companyId, 'itemmaster."delete"': 0, 'LOWER(itemmaster."unit")': "set" },
-        ['itemmaster."itemId"'], [], 0, 0
-      );
-      existingSetCount = existingSets.length;
-
-      if (existingSetCount > 0) {
-        if (!Array.isArray(setChildItemIds) || setChildItemIds.length === 0) {
-          return errorResponse(res, "Please select at least one set item.");
-        }
-        // validate ki sab child items company ke hain aur Set unit ke hain
-   const validChildrenRaw = await selectWithJoins(
-  "itemmaster",
-  [],
-  {
-    companyId,
-    delete: 0,
-    itemId: setChildItemIds,   // 👈 array — selectWithJoins IN query banata hai
-  },
-  ["itemId", "unit"]
-);
-const validChildren = (validChildrenRaw || []).filter(
-  (r) => String(r.unit || "").trim().toLowerCase() === "set"
-);
-if (validChildren.length !== setChildItemIds.length) {
-  return errorResponse(res, "Some selected set items are invalid.");
-}
-      }
+      const result = await validateSetChildren(companyId, setChildItemIds);
+      if (result.error) return errorResponse(res, result.error);
+      childIds = result.ids;
     }
     // ---- Barcode = Item Code ----
     const finalBarcode = finalItemCode;
@@ -458,16 +453,14 @@ if (validChildren.length !== setChildItemIds.length) {
     };
 
     const item = await saveModel("itemmaster", payload);
-  if (isSet && existingSetCount > 0 && Array.isArray(setChildItemIds)) {
-      for (const childId of setChildItemIds) {
-        await saveModel("itemsetmapping", {
-          companyId,
-          parentItemId: item.itemId,
-          childItemId: Number(childId),
-          status: "active",
-          delete: 0,
-        });
-      }
+     for (const childId of childIds) {
+      await saveModel("itemsetmapping", {
+        companyId,
+        parentItemId: item.itemId,
+        childItemId: childId,
+        status: "active",
+        delete: 0,
+      });
     }
     return successResponse(res, item, "Item created successfully");
   } catch (error) {
@@ -654,12 +647,18 @@ const getItemMasterById = async (req, res) => {
       }
     }
    
-    const mappings = await selectWithJoins(
+      const mappings = await selectWithJoins(
       "itemsetmapping", [],
       { parentItemId: id, companyId, delete: 0 },
       ["childItemId"]
     );
-    itemRow.setChildItemIds = (mappings || []).map((m) => String(m.childItemId));
+    const mappedIds = (mappings || []).map((m) => m.childItemId);
+    const activeChildren = mappedIds.length
+      ? await selectWithJoins(
+          "itemmaster", [], { companyId, delete: 0, itemId: mappedIds }, ["itemId"]
+        )
+      : [];
+    itemRow.setChildItemIds = activeChildren.map((c) => String(c.itemId));
     return successResponse(res, itemRow, "Item fetched successfully");
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
@@ -858,43 +857,11 @@ const updateItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
-  let existingSetCount = 0;
+    let childIds = [];
     if (isSet) {
-      const existingSetsAll = await selectWithJoinsV2(
-        "itemmaster", [],
-        {
-          'itemmaster."companyId"': companyId,
-          'itemmaster."delete"': 0,
-          'LOWER(itemmaster."unit")': "set",
-        },
-        ['itemmaster."itemId"'], [], 0, 0
-      );
-      const existingSets = existingSetsAll.filter(
-        (r) => String(r.itemId) !== String(itemId)
-      );
-      existingSetCount = existingSets.length;
-
-      if (existingSetCount > 0) {
-        if (!Array.isArray(setChildItemIds) || setChildItemIds.length === 0) {
-          return errorResponse(res, "Please select at least one set item.");
-        }
-     const validChildrenRaw = await selectWithJoins(
-  "itemmaster",
-  [],
-  {
-    companyId,
-    delete: 0,
-    itemId: setChildItemIds,
-  },
-  ["itemId", "unit"]
-);
-const validChildren = (validChildrenRaw || []).filter(
-  (r) => String(r.unit || "").trim().toLowerCase() === "set"
-);
-if (validChildren.length !== setChildItemIds.length) {
-  return errorResponse(res, "Some selected set items are invalid.");
-}
-      }
+      const result = await validateSetChildren(companyId, setChildItemIds, itemId);
+      if (result.error) return errorResponse(res, result.error);
+      childIds = result.ids;
     }
     // ---- Barcode (temporarily disabled) ----
     // (purana commented barcode block yahan jaisa tha waisa hi rakh sakte ho)
@@ -940,16 +907,15 @@ if (validChildren.length !== setChildItemIds.length) {
     );
 
     // nayi mapping insert
-    if (isSet && Array.isArray(setChildItemIds) && setChildItemIds.length > 0) {
-      for (const childId of setChildItemIds) {
-        await saveModel("itemsetmapping", {
-          companyId,
-          parentItemId: Number(itemId),
-          childItemId: Number(childId),
-          status: "active",
-          delete: 0,
-        });
-      }
+      // nayi mapping insert (Set nahi hai to childIds khali rahega)
+    for (const childId of childIds) {
+      await saveModel("itemsetmapping", {
+        companyId,
+        parentItemId: Number(itemId),
+        childItemId: childId,
+        status: "active",
+        delete: 0,
+      });
     }
     return successResponse(res, {}, "Item updated successfully");
   } catch (error) {
@@ -2230,14 +2196,13 @@ const getSetItemsList = async (req, res) => {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-    const { excludeItemId } = req.query;  // 👈 naya
+    const { excludeItemId } = req.query;
 
     const rows = await selectWithJoinsV2(
       "itemmaster", [],
       {
         'itemmaster."companyId"': companyId,
         'itemmaster."delete"': 0,
-        'LOWER(itemmaster."unit")': "set",
       },
       [
         'itemmaster."itemId"',
