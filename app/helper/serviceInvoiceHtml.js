@@ -45,7 +45,8 @@ const fmtDate = (d) => {
   if (isNaN(x)) return "";
   return `${String(x.getDate()).padStart(2, "0")}/${String(x.getMonth() + 1).padStart(2, "0")}/${x.getFullYear()}`;
 };
-
+const JOB_HSN = "9987";
+const JOB_UNIT = "NOS";
 /**
  * items: [{ type: "part" | "labour", itemCode, hsnCode, itemDescription,
  *           uom, qty, basicPrice, amount, taxableAmount, taxPct, taxAmount }]
@@ -262,20 +263,19 @@ function buildServiceInvoiceHtml2({
   qr = "",
 }) {
   // Print 2 me items sab "jobcard" type ke hain
-  let sr = 0;
-  const itemRows = items
-    .map(
-      (i) => `
-    <tr class="item">
-      <td class="c">${++sr}</td>
-      <td>${esc(i.itemDescription)}</td>
-      <td>${esc(i.hsnCode)}</td>
-      <td class="c">${esc(i.uom)}</td>
-      <td class="r">${Number(i.qty || 0).toFixed(2)}</td>
-      <td class="r">${i.basicPrice == null ? "" : fmt(i.basicPrice)}</td>
-    </tr>`,
-    )
-    .join("");
+ // Print 2: sirf ek row, fixed HSN/Unit, Qty 1
+const jobQty = 1;
+const jobRate = Number(sale.taxableAmount) || 0; // GST se pehle ka total
+const itemRows = `
+  <tr class="item">
+    <td class="c">1</td>
+    <td>Job Card Income</td>
+    <td class="c">${JOB_HSN}</td>
+    <td class="c">${JOB_UNIT}</td>
+    <td class="r">${jobQty.toFixed(2)}</td>
+    <td class="r">${fmt(jobRate)}</td>
+    <td class="r">${fmt(jobQty * jobRate)}</td>
+  </tr>`;
 
    const taxRow = (name, tax) =>
     `<tr><td>${name}</td><td class="r">${fmt(sale.taxableAmount)}</td><td class="r">${fmt(tax)}</td></tr>`;
@@ -366,11 +366,12 @@ function buildServiceInvoiceHtml2({
 <table>
   <thead><tr>
     <th style="width:6%">Sr.</th>
-    <th>Job Card Income</th>
-    <th style="width:14%">HSN / SAC</th>
-    <th style="width:10%">Unit</th>
-    <th style="width:10%">Qty.</th>
-    <th style="width:16%">Rate (Rs)</th>
+    <th>Description</th>
+    <th style="width:12%">HSN / SAC</th>
+    <th style="width:9%">Unit</th>
+    <th style="width:9%">Qty.</th>
+    <th style="width:15%">Rate (Rs)</th>
+    <th style="width:15%">Net Amount (Rs)</th>
   </tr></thead>
   <tbody>
     ${itemRows}

@@ -117,6 +117,7 @@ db.jobapplication = require("./jobapplication.js")(sequelize);
 db.jobcardclose = require ("./jobcardclose.js")(sequelize);
 db.invoice = require ("./invoice.js")(sequelize);
 db.invoiceitem = require ("./invoiceitem.js")(sequelize);
+db.itemsetmapping = require ("./itemsetmapping.js")(sequelize);
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;
 

@@ -29,11 +29,13 @@ const baseSchema = {
     "number.base": "Group is required",
   }),
   subGroupId: Joi.number().allow(null, ""),
-  unit: Joi.string().trim().allow("", null),
-  unitId: Joi.number().required().messages({
-    "any.required": "Unit is required",
-    "number.base": "Unit is required",
-  }),
+unitId: Joi.alternatives().try(Joi.number().integer(), Joi.string().valid("SET")).allow(null, "").optional(),
+unit: Joi.string().allow(null, "").optional(),
+setChildItemIds: Joi.array()
+  .items(Joi.alternatives().try(Joi.number().integer(), Joi.string().trim()))
+  .allow(null, "")
+  .optional()
+  .default([]),
   taxSlab: Joi.string().trim().required().messages({
     "string.empty": "Tax Slab is required",
   }),

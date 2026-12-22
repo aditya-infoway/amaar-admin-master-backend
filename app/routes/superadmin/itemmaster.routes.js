@@ -20,6 +20,7 @@ module.exports = (app) => {
 
   // ───── Static / named GET routes — hamesha "/:id" se PEHLE ─────
   routes.get("/list", itemmaster.getItemMasterList);
+    routes.get("/set-items", itemmaster.getSetItemsList);  
   routes.get(
   "/finished-goods/list",
   itemmaster.getFinishedGoodsItemList

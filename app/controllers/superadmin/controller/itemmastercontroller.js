@@ -309,11 +309,12 @@ const createItemMaster = async (req, res) => {
 
     const {
       itemCode, itemName, shortName, hsnCode, itemLocation,
-      itemCategoryId, groupId, subGroupId, unitId, taxSlab, // unit ki jagah unitId
+      itemCategoryId, groupId, subGroupId, unitId, unit, taxSlab, // unit ki jagah unitId
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
+      setChildItemIds,
       status,
       createdBy, createdType,
     } = req.body;
@@ -364,14 +365,55 @@ const createItemMaster = async (req, res) => {
     }
 
     // unit (UOM) company ka ho, aur uska naam `unit` column ke liye nikalo
-    const uomRows = await selectWithJoins(
-      "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
-    );
-    if (uomRows.length === 0) {
-      return errorResponse(res, "Selected unit is invalid.");
-    }
-    const unitName = uomRows[0].uomName;
+    // Static "Set" (unitId null) ya UOM master ka unit
+    const isSet =
+      String(unitId ?? "").toUpperCase() === "SET" ||
+      (!unitId && String(unit || "").trim().toLowerCase() === "set");
 
+    let unitName = "Set";
+    let finalUnitId = null;
+    if (!isSet) {
+      const uomRows = await selectWithJoins(
+        "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+      );
+      if (uomRows.length === 0) {
+        return errorResponse(res, "Selected unit is invalid.");
+      }
+      unitName = uomRows[0].uomName;
+      finalUnitId = unitId;
+    }
+ let existingSetCount = 0;
+    if (isSet) {
+      const existingSets = await selectWithJoinsV2(
+        "itemmaster", [],
+        { 'itemmaster."companyId"': companyId, 'itemmaster."delete"': 0, 'LOWER(itemmaster."unit")': "set" },
+        ['itemmaster."itemId"'], [], 0, 0
+      );
+      existingSetCount = existingSets.length;
+
+      if (existingSetCount > 0) {
+        if (!Array.isArray(setChildItemIds) || setChildItemIds.length === 0) {
+          return errorResponse(res, "Please select at least one set item.");
+        }
+        // validate ki sab child items company ke hain aur Set unit ke hain
+   const validChildrenRaw = await selectWithJoins(
+  "itemmaster",
+  [],
+  {
+    companyId,
+    delete: 0,
+    itemId: setChildItemIds,   // 👈 array — selectWithJoins IN query banata hai
+  },
+  ["itemId", "unit"]
+);
+const validChildren = (validChildrenRaw || []).filter(
+  (r) => String(r.unit || "").trim().toLowerCase() === "set"
+);
+if (validChildren.length !== setChildItemIds.length) {
+  return errorResponse(res, "Some selected set items are invalid.");
+}
+      }
+    }
     // ---- Barcode = Item Code ----
     const finalBarcode = finalItemCode;
     if (await isBarcodeTaken(companyId, finalBarcode)) {
@@ -392,7 +434,7 @@ const createItemMaster = async (req, res) => {
       groupId,
       subGroupId: subGroupId || null,
       unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
-      unitId,         // UOM master ki id
+      unitId: finalUnitId,        // UOM master ki id
       taxSlab,
       openingStock,
       stockValue,
@@ -416,7 +458,17 @@ const createItemMaster = async (req, res) => {
     };
 
     const item = await saveModel("itemmaster", payload);
-
+  if (isSet && existingSetCount > 0 && Array.isArray(setChildItemIds)) {
+      for (const childId of setChildItemIds) {
+        await saveModel("itemsetmapping", {
+          companyId,
+          parentItemId: item.itemId,
+          childItemId: Number(childId),
+          status: "active",
+          delete: 0,
+        });
+      }
+    }
     return successResponse(res, item, "Item created successfully");
   } catch (error) {
     if (error?.name === "SequelizeUniqueConstraintError") {
@@ -496,7 +548,7 @@ const getItemMasterList = async (req, res) => {
       acc[String(s.subGroupId)] = s.subGroupName;
       return acc;
     }, {});
-     const locationRows = await selectWithJoins(
+    const locationRows = await selectWithJoins(
       "location",
       [],
       { companyId, delete: 0 },
@@ -550,7 +602,7 @@ const getItemMasterList = async (req, res) => {
         groupName: subGroupName || row.groupName,
 
         subGroupName,
-   locationName: locationMap[String(row.itemLocation)] || "",
+        locationName: locationMap[String(row.itemLocation)] || "",
         createdBy:
           companyMap[String(row.createdBy)] ||
           employeeMap[String(row.createdBy)] ||
@@ -601,7 +653,13 @@ const getItemMasterById = async (req, res) => {
         }
       }
     }
-
+   
+    const mappings = await selectWithJoins(
+      "itemsetmapping", [],
+      { parentItemId: id, companyId, delete: 0 },
+      ["childItemId"]
+    );
+    itemRow.setChildItemIds = (mappings || []).map((m) => String(m.childItemId));
     return successResponse(res, itemRow, "Item fetched successfully");
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
@@ -734,10 +792,11 @@ const updateItemMaster = async (req, res) => {
 
     const {
       itemId, itemCode, itemName, shortName, hsnCode, itemLocation,
-      itemCategoryId, groupId, subGroupId, unitId, taxSlab, // unit ki jagah unitId
+      itemCategoryId, groupId, subGroupId, unitId, unit, taxSlab, // unit ki jagah unitId
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
+       setChildItemIds,  
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
       // barcodeType, barcode,   // barcode temporarily disabled
       status,
@@ -782,15 +841,61 @@ const updateItemMaster = async (req, res) => {
       }
     }
 
-    // unit (UOM) company ka ho, aur uska naam `unit` column ke liye nikalo
-    const uomRows = await selectWithJoins(
-      "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
-    );
-    if (uomRows.length === 0) {
-      return errorResponse(res, "Selected unit is invalid.");
-    }
-    const unitName = uomRows[0].uomName;
+    // Static "Set" (unitId null) ya UOM master ka unit
+    const isSet =
+      String(unitId ?? "").toUpperCase() === "SET" ||
+      (!unitId && String(unit || "").trim().toLowerCase() === "set");
 
+    let unitName = "Set";
+    let finalUnitId = null;
+    if (!isSet) {
+      const uomRows = await selectWithJoins(
+        "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+      );
+      if (uomRows.length === 0) {
+        return errorResponse(res, "Selected unit is invalid.");
+      }
+      unitName = uomRows[0].uomName;
+      finalUnitId = unitId;
+    }
+  let existingSetCount = 0;
+    if (isSet) {
+      const existingSetsAll = await selectWithJoinsV2(
+        "itemmaster", [],
+        {
+          'itemmaster."companyId"': companyId,
+          'itemmaster."delete"': 0,
+          'LOWER(itemmaster."unit")': "set",
+        },
+        ['itemmaster."itemId"'], [], 0, 0
+      );
+      const existingSets = existingSetsAll.filter(
+        (r) => String(r.itemId) !== String(itemId)
+      );
+      existingSetCount = existingSets.length;
+
+      if (existingSetCount > 0) {
+        if (!Array.isArray(setChildItemIds) || setChildItemIds.length === 0) {
+          return errorResponse(res, "Please select at least one set item.");
+        }
+     const validChildrenRaw = await selectWithJoins(
+  "itemmaster",
+  [],
+  {
+    companyId,
+    delete: 0,
+    itemId: setChildItemIds,
+  },
+  ["itemId", "unit"]
+);
+const validChildren = (validChildrenRaw || []).filter(
+  (r) => String(r.unit || "").trim().toLowerCase() === "set"
+);
+if (validChildren.length !== setChildItemIds.length) {
+  return errorResponse(res, "Some selected set items are invalid.");
+}
+      }
+    }
     // ---- Barcode (temporarily disabled) ----
     // (purana commented barcode block yahan jaisa tha waisa hi rakh sakte ho)
 
@@ -806,7 +911,7 @@ const updateItemMaster = async (req, res) => {
         groupId,
         subGroupId: subGroupId || null,
         unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
-        unitId,         // UOM master ki id
+        unitId: finalUnitId,       // UOM master ki id
         taxSlab,
         openingStock,
         stockValue,
@@ -828,7 +933,24 @@ const updateItemMaster = async (req, res) => {
       },
       { itemId, companyId }
     );
+  await updateModelHelper(
+      "itemsetmapping",
+      { delete: 1, updated: new Date() },
+      { parentItemId: Number(itemId), companyId }
+    );
 
+    // nayi mapping insert
+    if (isSet && Array.isArray(setChildItemIds) && setChildItemIds.length > 0) {
+      for (const childId of setChildItemIds) {
+        await saveModel("itemsetmapping", {
+          companyId,
+          parentItemId: Number(itemId),
+          childItemId: Number(childId),
+          status: "active",
+          delete: 0,
+        });
+      }
+    }
     return successResponse(res, {}, "Item updated successfully");
   } catch (error) {
     if (error?.name === "SequelizeUniqueConstraintError") {
@@ -1714,7 +1836,7 @@ const bulkImportItemMaster = async (req, res) => {
 
       const hsnCode = clean(row.hsnCode);
 
-         if (!/^\d{4,24}$/.test(hsnCode)) {
+      if (!/^\d{4,24}$/.test(hsnCode)) {
         return fail("HSN Code must be 4 to 24 digits");
       }
 
@@ -2101,7 +2223,45 @@ const getAssetItemList = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+
+// itemmaster controller me add karo
+const getSetItemsList = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { excludeItemId } = req.query;  // 👈 naya
+
+    const rows = await selectWithJoinsV2(
+      "itemmaster", [],
+      {
+        'itemmaster."companyId"': companyId,
+        'itemmaster."delete"': 0,
+        'LOWER(itemmaster."unit")': "set",
+      },
+      [
+        'itemmaster."itemId"',
+        'itemmaster."itemCode"',
+        'itemmaster."itemName"',
+        'itemmaster."unit"',
+      ],
+      [['itemmaster."itemId"', "DESC"]],
+      0,
+      0
+    );
+
+    const filtered = excludeItemId
+      ? rows.filter((r) => String(r.itemId) !== String(excludeItemId))
+      : rows;
+
+    return successResponse(res, filtered, "Set items fetched successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
+  getSetItemsList,
+
   getNextBarcode,
   getNextItemCode,
   createItemMaster,
