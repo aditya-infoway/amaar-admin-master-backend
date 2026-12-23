@@ -411,7 +411,7 @@ const createItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
-      let children = [];
+    let children = [];
     if (isSet) {
       const result = await validateSetChildren(companyId, setChildItems);
       if (result.error) return errorResponse(res, result.error);
@@ -429,29 +429,25 @@ const createItemMaster = async (req, res) => {
     const payload = {
       companyId,
       itemCode: finalItemCode,
-      itemName: itemName.trim(),
-      shortName: shortName.trim(),
-      hsnCode: hsnCode.trim(),
+      itemName: clean(itemName),
+      shortName: clean(shortName),
+      hsnCode: clean(hsnCode),
       itemLocation: itemLocation || "",
       itemCategoryId,
       groupId,
       subGroupId: subGroupId || null,
-      unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
-      unitId: finalUnitId,        // UOM master ki id
-      taxSlab,
-      openingStock,
-      stockValue,
-      thickness,
-      length,
-      width,
-      weight,
+      unit: unitName,
+      unitId: finalUnitId,
+      taxSlab: clean(taxSlab) || "",
+      openingStock: Number(openingStock) || 0,
+      stockValue: Number(stockValue) || 0,
+      thickness: thickness !== undefined && thickness !== "" ? Number(thickness) : null,
+      length: length !== undefined && length !== "" ? Number(length) : null,
+      width: width !== undefined && width !== "" ? Number(width) : null,
+      weight: weight !== undefined && weight !== "" ? Number(weight) : null,
       stockMapping: Boolean(stockMapping),
       minQty: stockMapping ? minQty : null,
       maxQty: stockMapping ? maxQty : null,
-      // purchasePrice,
-      // actualPurchasePrice,
-      // salesPrice,
-      // mrp,
       barcodeType: "generate",
       barcode: finalBarcode,
       status: status || "active",
@@ -461,7 +457,7 @@ const createItemMaster = async (req, res) => {
     };
 
     const item = await saveModel("itemmaster", payload);
-           for (const child of children) {
+    for (const child of children) {
       await saveModel("itemsetmapping", {
         companyId,
         parentItemId: item.itemId,
@@ -480,6 +476,7 @@ const createItemMaster = async (req, res) => {
   }
 };
 // ---------------- LIST (Category + Group name join) ----------------
+
 const getItemMasterList = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -529,6 +526,7 @@ const getItemMasterList = async (req, res) => {
         // 'itemmaster."salesPrice"',
         // 'itemmaster."mrp"',
         'itemmaster."barcodeType"',
+        'itemmaster."unitId"',
         'itemmaster."barcode"',
         'itemmaster."createdBy"',
         'itemmaster."createdType"',
@@ -595,20 +593,19 @@ const getItemMasterList = async (req, res) => {
 
     const data = (list || []).map((row) => {
       const subGroupName = subGroupMap[String(row.subGroupId)] || "";
+      const isSetItem =
+        String(row.unit || "").trim().toLowerCase() === "set" && !row.unitId;
 
       return {
         ...row,
-
-        // Sub Group selected hai to uska naam show hoga,
-        // otherwise main Group ka naam.
         groupName: subGroupName || row.groupName,
-
         subGroupName,
         locationName: locationMap[String(row.itemLocation)] || "",
         createdBy:
           companyMap[String(row.createdBy)] ||
           employeeMap[String(row.createdBy)] ||
           row.createdBy,
+        isSetItem, // 👈 frontend tab filter ke liye
       };
     });
     return successResponse(res, data, "Item list fetched successfully");
@@ -655,8 +652,8 @@ const getItemMasterById = async (req, res) => {
         }
       }
     }
-   
-       const mappings = await selectWithJoins(
+
+    const mappings = await selectWithJoins(
       "itemsetmapping", [],
       { parentItemId: id, companyId, delete: 0 },
       ["childItemId", "qty"]
@@ -664,8 +661,8 @@ const getItemMasterById = async (req, res) => {
     const mappedIds = (mappings || []).map((m) => m.childItemId);
     const activeRows = mappedIds.length
       ? await selectWithJoins(
-          "itemmaster", [], { companyId, delete: 0, itemId: mappedIds }, ["itemId"]
-        )
+        "itemmaster", [], { companyId, delete: 0, itemId: mappedIds }, ["itemId"]
+      )
       : [];
     const activeIds = new Set(activeRows.map((r) => String(r.itemId)));
 
@@ -808,7 +805,7 @@ const updateItemMaster = async (req, res) => {
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
-             setChildItems,  
+      setChildItems,
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
       // barcodeType, barcode,   // barcode temporarily disabled
       status,
@@ -870,7 +867,7 @@ const updateItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
-      let children = [];
+    let children = [];
     if (isSet) {
       const result = await validateSetChildren(companyId, setChildItems, itemId);
       if (result.error) return errorResponse(res, result.error);
@@ -882,46 +879,40 @@ const updateItemMaster = async (req, res) => {
     await updateModelHelper(
       "itemmaster",
       {
-        itemCode: itemCode.trim(),
-        itemName: itemName.trim(),
-        shortName: shortName.trim(),
-        hsnCode: hsnCode.trim(),
+        itemCode: clean(itemCode),
+        itemName: clean(itemName),
+        shortName: clean(shortName),
+        hsnCode: clean(hsnCode),
         itemLocation: itemLocation || "",
         itemCategoryId,
         groupId,
         subGroupId: subGroupId || null,
-        unit: unitName, // naam (purani list/barcode/purchase isi se chalti hain)
-        unitId: finalUnitId,       // UOM master ki id
-        taxSlab,
-        openingStock,
-        stockValue,
-        thickness,
-        length,
-        width,
-        weight,
+        unit: unitName,
+        unitId: finalUnitId,
+        taxSlab: clean(taxSlab) || "",
+        openingStock: Number(openingStock) || 0,
+        stockValue: Number(stockValue) || 0,
+        thickness: thickness !== undefined && thickness !== "" ? Number(thickness) : null,
+        length: length !== undefined && length !== "" ? Number(length) : null,
+        width: width !== undefined && width !== "" ? Number(width) : null,
+        weight: weight !== undefined && weight !== "" ? Number(weight) : null,
         stockMapping: Boolean(stockMapping),
         minQty: stockMapping ? minQty : null,
         maxQty: stockMapping ? maxQty : null,
-        // purchasePrice,
-        // actualPurchasePrice,
-        // salesPrice,
-        // mrp,
-        // barcodeType,
-        // barcode: finalBarcode || null,
         status: status || "active",
         updated: new Date(),
       },
       { itemId, companyId }
     );
-  await updateModelHelper(
+    await updateModelHelper(
       "itemsetmapping",
       { delete: 1, updated: new Date() },
       { parentItemId: Number(itemId), companyId }
     );
 
     // nayi mapping insert
-      // nayi mapping insert (Set nahi hai to childIds khali rahega)
-      for (const child of children) {
+    // nayi mapping insert (Set nahi hai to childIds khali rahega)
+    for (const child of children) {
       await saveModel("itemsetmapping", {
         companyId,
         parentItemId: Number(itemId),
@@ -1598,7 +1589,19 @@ const bulkImportItemMaster = async (req, res) => {
         l.locationId,
       ])
     );
+    const uomRows = await selectWithJoins(
+      "uom",
+      [],
+      { companyId, delete: 0 },
+      ["uomId", "uomName"]
+    );
 
+    const uomMap = new Map(
+      uomRows.map((u) => [
+        String(u.uomName || "").trim().toLowerCase(),
+        u.uomId,
+      ])
+    );
     // ---------------- CATEGORY MAP ----------------
 
     const categoryInfoMap = new Map(
@@ -1937,6 +1940,10 @@ const bulkImportItemMaster = async (req, res) => {
         subGroupId,
 
         unit: clean(row.unit),
+        unitId:
+          clean(row.unit).trim().toLowerCase() === "set"
+            ? null
+            : uomMap.get(clean(row.unit).trim().toLowerCase()) || null,
         taxSlab: clean(row.taxSlab),
 
         thickness: clean(row.thickness) || null,
@@ -2007,6 +2014,7 @@ const bulkImportItemMaster = async (req, res) => {
         subGroupId: row.subGroupId,
 
         unit: row.unit,
+        unitId: row.unitId,
         taxSlab: row.taxSlab,
 
         thickness: row.thickness,
@@ -2238,9 +2246,50 @@ const getSetItemsList = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// Set ke child items qty aur dimensions ke saath (BOM drawer)
+const getSetChildren = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const mappings = await selectWithJoins(
+      "itemsetmapping", [],
+      { parentItemId: req.params.itemId, companyId, delete: 0 },
+      ["childItemId", "qty"]
+    );
+    if (mappings.length === 0) return successResponse(res, [], "No set items found");
+
+    const items = await selectWithJoins(
+      "itemmaster", [],
+      { companyId, delete: 0, itemId: mappings.map((m) => m.childItemId) },
+      ["itemId", "itemCode", "itemName", "unit", "thickness", "length", "width", "weight"]
+    );
+    const itemMap = new Map(items.map((i) => [String(i.itemId), i]));
+
+    const data = mappings.flatMap((m) => {
+      const i = itemMap.get(String(m.childItemId));
+      if (!i) return [];
+      return [{
+        itemId: i.itemId,
+        itemCode: i.itemCode,
+        itemName: i.itemName,
+        unit: i.unit,
+        qty: Number(m.qty) || 1,
+        thickness: Number(i.thickness) || 0,
+        length: Number(i.length) || 0,
+        width: Number(i.width) || 0,
+        unitWeight: Number(i.weight) || 0,
+      }];
+    });
+
+    return successResponse(res, data, "Set items fetched successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getSetItemsList,
-
+  getSetChildren,
   getNextBarcode,
   getNextItemCode,
   createItemMaster,

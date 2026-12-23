@@ -153,11 +153,22 @@ const getStockReportList = async (req, res) => {
         groupMap[g.itemGroupId] = g.groupName;
       });
     }
+    // Set items jinke andar child items hain, stock me nahi dikhenge
+    const setMappings = await selectWithJoins(
+      "itemsetmapping", [],
+      { companyId, delete: 0 },
+      ["parentItemId"],
+    );
+    const setParentIds = new Set(setMappings.map((m) => String(m.parentItemId)));
 
+    const visibleItems = items.filter((item) => {
+      const isSet = String(item.unit || "").trim().toLowerCase() === "set";
+      return !(isSet && setParentIds.has(String(item.itemId)));
+    });
     // ---------------------------------------------------------
     // FINAL STOCK REPORT DATA
     // ---------------------------------------------------------
-    const data = items.map((item) => {
+      const data = visibleItems.map((item) => {
       // Opening stock from Item Master
       const openingStock = Number(item.openingStock) || 0;
 

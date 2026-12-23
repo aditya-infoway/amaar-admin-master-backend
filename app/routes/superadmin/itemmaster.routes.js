@@ -20,14 +20,15 @@ module.exports = (app) => {
 
   // ───── Static / named GET routes — hamesha "/:id" se PEHLE ─────
   routes.get("/list", itemmaster.getItemMasterList);
-    routes.get("/set-items", itemmaster.getSetItemsList);  
+  routes.get("/set-items", itemmaster.getSetItemsList);
+  routes.get("/set-children/:itemId", itemmaster.getSetChildren);
   routes.get(
-  "/finished-goods/list",
-  itemmaster.getFinishedGoodsItemList
-);
+    "/finished-goods/list",
+    itemmaster.getFinishedGoodsItemList
+  );
   routes.get("/vehicle-list", itemmaster.getVehicleItemList);
   routes.get("/generate-barcode", itemmaster.getNextBarcode);
-    routes.get("/next-code/:categoryId", itemmaster.getNextItemCode);
+  routes.get("/next-code/:categoryId", itemmaster.getNextItemCode);
   routes.get("/barcode/:barcode", itemmaster.getItemByBarcode);
   routes.get("/purchase-list", itemmaster.getPurchaseItemList);
 
@@ -63,12 +64,12 @@ module.exports = (app) => {
     itemmaster.bulkAutoGenerateBarcode
   );
 
-    routes.post(
+  routes.post(
     "/bulk-import",
     validate(itemmasterValidation.bulkImportItemMaster),
     itemmaster.bulkImportItemMaster
   );
-routes.get("/template-lists", itemmaster.getItemImportTemplateLists);
+  routes.get("/template-lists", itemmaster.getItemImportTemplateLists);
   // ───── Generic dynamic GET route — hamesha SABSE AAKHIR me ─────
   routes.get("/:id", itemmaster.getItemMasterById);
 

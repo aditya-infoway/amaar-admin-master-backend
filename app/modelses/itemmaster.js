@@ -33,6 +33,13 @@ module.exports = sequelize => {
     // actualPurchasePrice: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: "actualPurchasePrice" },
     // salesPrice: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: "salesPrice" },
     // mrp: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: "mrp" },
+    // itemmaster model attributes me add karein
+itemType: {
+  type: DataTypes.STRING(20),
+  allowNull: false,
+  defaultValue: "normal", // "normal" | "set"
+  field: "itemType",
+},
     barcodeType: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "manual", field: "barcodeType" },
     barcode: { type: DataTypes.STRING(30), allowNull: true, field: "barcode" },
     status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: "active", field: "status" },

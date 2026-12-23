@@ -1,5 +1,16 @@
 const Joi = require("joi");
 
+// Set mode check — unitId "SET" ho ya unit "set"
+const isSetMode = Joi.when("unitId", {
+  is: "SET",
+  then: true,
+  otherwise: Joi.when("unit", {
+    is: Joi.string().trim().valid("Set", "set", "SET"),
+    then: true,
+    otherwise: false,
+  }),
+});
+
 const baseSchema = {
   itemCode: Joi.string().trim().required().min(2).max(30).messages({
     "string.empty": "Item Code is required",
@@ -10,14 +21,19 @@ const baseSchema = {
     "string.empty": "Item Name is required",
     "string.max": "Item Name must not exceed 150 characters",
   }),
+
+  // Set mode me bhi required (ye field dikhta hai)
   shortName: Joi.string().trim().required().max(50).messages({
     "string.empty": "Short Name is required",
     "string.max": "Short Name must not exceed 50 characters",
   }),
+
+  // Set mode me bhi required (ye field dikhta hai)
   hsnCode: Joi.string().trim().required().pattern(/^\d{4,24}$/).messages({
     "string.empty": "HSN Code is required",
     "string.pattern.base": "HSN Code must be 4 to 24 digits",
   }),
+
   itemLocation: Joi.string().trim().allow("", null),
 
   itemCategoryId: Joi.number().required().messages({
@@ -29,48 +45,82 @@ const baseSchema = {
     "number.base": "Group is required",
   }),
   subGroupId: Joi.number().allow(null, ""),
-unitId: Joi.alternatives().try(Joi.number().integer(), Joi.string().valid("SET")).allow(null, "").optional(),
-unit: Joi.string().allow(null, "").optional(),
-  setChildItems: Joi.array()
-    .items(
-      Joi.object({
-        itemId: Joi.number().integer().required(),
-        qty: Joi.number().greater(0).required().messages({
-          "number.greater": "Set item qty must be greater than 0",
-        }),
-      })
-    )
-    .default([]),
-  taxSlab: Joi.string().trim().required().messages({
-    "string.empty": "Tax Slab is required",
-  }),
-  openingStock: Joi.number().required().min(0).messages({
-    "any.required": "Opening Stock is required",
-    "number.base": "Opening Stock must be a number",
-    "number.min": "Opening Stock cannot be negative",
+
+  unitId: Joi.alternatives()
+    .try(Joi.number().integer(), Joi.string().valid("SET"))
+    .allow(null, "")
+    .optional(),
+  unit: Joi.string().allow(null, "").optional(),
+
+  // Set mode me required (min 1), Normal me empty allowed
+  setChildItems: Joi.when("unitId", {
+    is: "SET",
+    then: Joi.array()
+      .items(
+        Joi.object({
+          itemId: Joi.number().integer().required(),
+          qty: Joi.number().greater(0).required().messages({
+            "number.greater": "Set item qty must be greater than 0",
+          }),
+        })
+      )
+      .min(1)
+      .required()
+      .messages({
+        "array.min": "Please add at least one set item",
+        "any.required": "Please add at least one set item",
+      }),
+    otherwise: Joi.array()
+      .items(
+        Joi.object({
+          itemId: Joi.number().integer().required(),
+          qty: Joi.number().greater(0).required(),
+        })
+      )
+      .default([]),
   }),
 
-  stockValue: Joi.number().required().min(0).messages({
-    "any.required": "Stock Value is required",
-    "number.base": "Stock Value must be a number",
-    "number.min": "Stock Value cannot be negative",
+  // 👇 Ye fields Set mode me hide hain, isliye sirf Normal me required
+  taxSlab: Joi.when("unitId", {
+    is: "SET",
+    then: Joi.string().trim().allow("", null),
+    otherwise: Joi.string().trim().required().messages({
+      "string.empty": "Tax Slab is required",
+    }),
+  }),
+
+  openingStock: Joi.when("unitId", {
+    is: "SET",
+    then: Joi.number().allow(null, "").min(0),
+    otherwise: Joi.number().required().min(0).messages({
+      "any.required": "Opening Stock is required",
+      "number.base": "Opening Stock must be a number",
+      "number.min": "Opening Stock cannot be negative",
+    }),
+  }),
+
+  stockValue: Joi.when("unitId", {
+    is: "SET",
+    then: Joi.number().allow(null, "").min(0),
+    otherwise: Joi.number().required().min(0).messages({
+      "any.required": "Stock Value is required",
+      "number.base": "Stock Value must be a number",
+      "number.min": "Stock Value cannot be negative",
+    }),
   }),
 
   thickness: Joi.number().allow(null, "").min(0).messages({
     "number.base": "Thickness must be a number",
     "number.min": "Thickness cannot be negative",
   }),
-
   length: Joi.number().allow(null, "").min(0).messages({
     "number.base": "Length must be a number",
     "number.min": "Length cannot be negative",
   }),
-
   width: Joi.number().allow(null, "").min(0).messages({
     "number.base": "Width must be a number",
     "number.min": "Width cannot be negative",
   }),
-
   weight: Joi.number().allow(null, "").min(0).messages({
     "number.base": "Weight must be a number",
     "number.min": "Weight cannot be negative",
@@ -93,38 +143,6 @@ unit: Joi.string().allow(null, "").optional(),
     }),
     otherwise: Joi.number().allow(null, ""),
   }),
-
-  // purchasePrice: Joi.number().required().min(0).messages({
-  //   "any.required": "Purchase Price is required",
-  //   "number.base": "Purchase Price is required",
-  // }),
-  // actualPurchasePrice: Joi.number().required().min(0).messages({
-  //   "any.required": "Actual Purchase Price is required",
-  //   "number.base": "Actual Purchase Price is required",
-  // }),
-  // salesPrice: Joi.number().required().min(0).messages({
-  //   "any.required": "Sales Price is required",
-  //   "number.base": "Sales Price is required",
-  // }),
-  // mrp: Joi.number().required().min(0).messages({
-  //   "any.required": "MRP is required",
-  //   "number.base": "MRP is required",
-  // }),
-
-  // barcodeType: Joi.string().valid("manual", "generate").required().messages({
-  //   "any.only": "Barcode Type must be either manual or generate",
-  //   "string.empty": "Barcode Type is required",
-  // }),
-  // barcode: Joi.when("barcodeType", {
-  //   is: "manual",
-  //   then: Joi.string().trim().allow("", null).max(30)
-  //     .pattern(/^[A-Za-z0-9-]*$/)
-  //     .messages({
-  //       "string.max": "Barcode must not exceed 30 characters",
-  //       "string.pattern.base": "Barcode can only contain letters, numbers, and hyphens",
-  //     }),
-  //   otherwise: Joi.string().trim().allow("", null),
-  // }),
 
   status: Joi.string().valid("active", "inactive").default("active"),
   createdBy: Joi.number().allow(null, ""),
