@@ -31,11 +31,16 @@ const baseSchema = {
   subGroupId: Joi.number().allow(null, ""),
 unitId: Joi.alternatives().try(Joi.number().integer(), Joi.string().valid("SET")).allow(null, "").optional(),
 unit: Joi.string().allow(null, "").optional(),
-setChildItemIds: Joi.array()
-  .items(Joi.alternatives().try(Joi.number().integer(), Joi.string().trim()))
-  .allow(null, "")
-  .optional()
-  .default([]),
+  setChildItems: Joi.array()
+    .items(
+      Joi.object({
+        itemId: Joi.number().integer().required(),
+        qty: Joi.number().greater(0).required().messages({
+          "number.greater": "Set item qty must be greater than 0",
+        }),
+      })
+    )
+    .default([]),
   taxSlab: Joi.string().trim().required().messages({
     "string.empty": "Tax Slab is required",
   }),

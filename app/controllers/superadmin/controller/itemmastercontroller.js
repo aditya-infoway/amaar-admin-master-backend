@@ -302,13 +302,21 @@ const getNextItemCode = async (req, res) => {
 // };
 // ---------------- CREATE ----------------
 // Set ke child items: koi bhi unit, bas isi company ke aur non-deleted
-const validateSetChildren = async (companyId, setChildItemIds, selfId = null) => {
-  const ids = [
-    ...new Set((Array.isArray(setChildItemIds) ? setChildItemIds : []).map(Number)),
-  ].filter(Boolean);
+const validateSetChildren = async (companyId, setChildItems, selfId = null) => {
+  const children = (Array.isArray(setChildItems) ? setChildItems : []).map((c) => ({
+    itemId: Number(c.itemId),
+    qty: Number(c.qty),
+  }));
 
-  if (ids.length === 0) return { error: "Please select at least one set item." };
+  if (children.length === 0) return { error: "Please add at least one set item." };
+  if (children.some((c) => !c.itemId || !(c.qty > 0))) {
+    return { error: "Invalid set item or quantity." };
+  }
 
+  const ids = children.map((c) => c.itemId);
+  if (new Set(ids).size !== ids.length) {
+    return { error: "Same item cannot be added twice in a set." };
+  }
   if (selfId && ids.includes(Number(selfId))) {
     return { error: "An item cannot be added to its own set." };
   }
@@ -320,7 +328,7 @@ const validateSetChildren = async (companyId, setChildItemIds, selfId = null) =>
     return { error: "Some selected set items are invalid." };
   }
 
-  return { ids };
+  return { children };
 };
 // ---------------- CREATE ----------------
 const createItemMaster = async (req, res) => {
@@ -335,7 +343,7 @@ const createItemMaster = async (req, res) => {
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
-      setChildItemIds,
+      setChildItems,
       status,
       createdBy, createdType,
     } = req.body;
@@ -403,11 +411,11 @@ const createItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
-    let childIds = [];
+      let children = [];
     if (isSet) {
-      const result = await validateSetChildren(companyId, setChildItemIds);
+      const result = await validateSetChildren(companyId, setChildItems);
       if (result.error) return errorResponse(res, result.error);
-      childIds = result.ids;
+      children = result.children;
     }
     // ---- Barcode = Item Code ----
     const finalBarcode = finalItemCode;
@@ -453,11 +461,12 @@ const createItemMaster = async (req, res) => {
     };
 
     const item = await saveModel("itemmaster", payload);
-     for (const childId of childIds) {
+           for (const child of children) {
       await saveModel("itemsetmapping", {
         companyId,
         parentItemId: item.itemId,
-        childItemId: childId,
+        childItemId: child.itemId,
+        qty: child.qty,
         status: "active",
         delete: 0,
       });
@@ -647,18 +656,22 @@ const getItemMasterById = async (req, res) => {
       }
     }
    
-      const mappings = await selectWithJoins(
+       const mappings = await selectWithJoins(
       "itemsetmapping", [],
       { parentItemId: id, companyId, delete: 0 },
-      ["childItemId"]
+      ["childItemId", "qty"]
     );
     const mappedIds = (mappings || []).map((m) => m.childItemId);
-    const activeChildren = mappedIds.length
+    const activeRows = mappedIds.length
       ? await selectWithJoins(
           "itemmaster", [], { companyId, delete: 0, itemId: mappedIds }, ["itemId"]
         )
       : [];
-    itemRow.setChildItemIds = activeChildren.map((c) => String(c.itemId));
+    const activeIds = new Set(activeRows.map((r) => String(r.itemId)));
+
+    itemRow.setChildItems = (mappings || [])
+      .filter((m) => activeIds.has(String(m.childItemId)))
+      .map((m) => ({ itemId: String(m.childItemId), qty: Number(m.qty) }));
     return successResponse(res, itemRow, "Item fetched successfully");
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
@@ -795,7 +808,7 @@ const updateItemMaster = async (req, res) => {
       openingStock, stockValue,
       thickness, length, width, weight,
       stockMapping, minQty, maxQty,
-       setChildItemIds,  
+             setChildItems,  
       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
       // barcodeType, barcode,   // barcode temporarily disabled
       status,
@@ -857,11 +870,11 @@ const updateItemMaster = async (req, res) => {
       unitName = uomRows[0].uomName;
       finalUnitId = unitId;
     }
-    let childIds = [];
+      let children = [];
     if (isSet) {
-      const result = await validateSetChildren(companyId, setChildItemIds, itemId);
+      const result = await validateSetChildren(companyId, setChildItems, itemId);
       if (result.error) return errorResponse(res, result.error);
-      childIds = result.ids;
+      children = result.children;
     }
     // ---- Barcode (temporarily disabled) ----
     // (purana commented barcode block yahan jaisa tha waisa hi rakh sakte ho)
@@ -908,11 +921,12 @@ const updateItemMaster = async (req, res) => {
 
     // nayi mapping insert
       // nayi mapping insert (Set nahi hai to childIds khali rahega)
-    for (const childId of childIds) {
+      for (const child of children) {
       await saveModel("itemsetmapping", {
         companyId,
         parentItemId: Number(itemId),
-        childItemId: childId,
+        childItemId: child.itemId,
+        qty: child.qty,
         status: "active",
         delete: 0,
       });
