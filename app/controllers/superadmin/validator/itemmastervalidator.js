@@ -51,64 +51,62 @@ const baseSchema = {
     .allow(null, "")
     .optional(),
   unit: Joi.string().allow(null, "").optional(),
+itemType: Joi.string().valid("normal", "set").default("normal").optional(),
 
   // Set mode me required (min 1), Normal me empty allowed
-  setChildItems: Joi.when("unitId", {
-    is: "SET",
-    then: Joi.array()
-      .items(
-        Joi.object({
-          itemId: Joi.number().integer().required(),
-          qty: Joi.number().greater(0).required().messages({
-            "number.greater": "Set item qty must be greater than 0",
-          }),
-        })
-      )
-      .min(1)
-      .required()
-      .messages({
-        "array.min": "Please add at least one set item",
-        "any.required": "Please add at least one set item",
-      }),
-    otherwise: Joi.array()
-      .items(
-        Joi.object({
-          itemId: Joi.number().integer().required(),
-          qty: Joi.number().greater(0).required(),
-        })
-      )
-      .default([]),
-  }),
-
+setChildItems: Joi.when("itemType", {
+  is: "set",
+  then: Joi.array()
+    .items(
+      Joi.object({
+        itemId: Joi.number().integer().required(),
+        qty: Joi.number().greater(0).required().messages({
+          "number.greater": "Set item qty must be greater than 0",
+        }),
+      })
+    )
+    .min(1)
+    .required()
+    .messages({
+      "array.min": "Please add at least one set item",
+      "any.required": "Please add at least one set item",
+    }),
+  otherwise: Joi.array()
+    .items(
+      Joi.object({
+        itemId: Joi.number().integer().required(),
+        qty: Joi.number().greater(0).required(),
+      })
+    )
+    .default([]),
+}),
   // 👇 Ye fields Set mode me hide hain, isliye sirf Normal me required
-  taxSlab: Joi.when("unitId", {
-    is: "SET",
-    then: Joi.string().trim().allow("", null),
-    otherwise: Joi.string().trim().required().messages({
-      "string.empty": "Tax Slab is required",
-    }),
+taxSlab: Joi.when("itemType", {
+  is: "set",
+  then: Joi.string().trim().allow("", null),
+  otherwise: Joi.string().trim().required().messages({
+    "string.empty": "Tax Slab is required",
   }),
-
-  openingStock: Joi.when("unitId", {
-    is: "SET",
-    then: Joi.number().allow(null, "").min(0),
-    otherwise: Joi.number().required().min(0).messages({
-      "any.required": "Opening Stock is required",
-      "number.base": "Opening Stock must be a number",
-      "number.min": "Opening Stock cannot be negative",
-    }),
+}),
+ openingStock: Joi.when("itemType", {
+  is: "set",
+  then: Joi.number().allow(null, "").min(0),
+  otherwise: Joi.number().required().min(0).messages({
+    "any.required": "Opening Stock is required",
+    "number.base": "Opening Stock must be a number",
+    "number.min": "Opening Stock cannot be negative",
   }),
+}),
 
-  stockValue: Joi.when("unitId", {
-    is: "SET",
-    then: Joi.number().allow(null, "").min(0),
-    otherwise: Joi.number().required().min(0).messages({
-      "any.required": "Stock Value is required",
-      "number.base": "Stock Value must be a number",
-      "number.min": "Stock Value cannot be negative",
-    }),
+stockValue: Joi.when("itemType", {
+  is: "set",
+  then: Joi.number().allow(null, "").min(0),
+  otherwise: Joi.number().required().min(0).messages({
+    "any.required": "Stock Value is required",
+    "number.base": "Stock Value must be a number",
+    "number.min": "Stock Value cannot be negative",
   }),
-
+}),
   thickness: Joi.number().allow(null, "").min(0).messages({
     "number.base": "Thickness must be a number",
     "number.min": "Thickness cannot be negative",

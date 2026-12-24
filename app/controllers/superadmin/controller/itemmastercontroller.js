@@ -13,7 +13,8 @@ const Bom = db.bom;
 
 const clean = (v) => (v === undefined || v === null ? "" : String(v).trim());
 const isYes = (v) => ["yes", "y", "true", "1"].includes(clean(v).toLowerCase());
-
+const STATIC_SET_UNIT_ID = -1;
+const STATIC_SET_UNIT_NAME = "Set";
 // ---------------- Barcode generator: ITM + company-wise sequential number ----------------
 const generateBarcodeForCompany = async (companyId) => {
   const PREFIX = "ITM";
@@ -180,128 +181,7 @@ const getNextItemCode = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
-// ---------------- CREATE ----------------
-// ---------------- CREATE ----------------
-// const createItemMaster = async (req, res) => {
-//   try {
-//     const companyId = req.companyId;
-//     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
-//     const {
-//       itemCode, itemName, shortName, hsnCode, itemLocation,
-//       itemCategoryId, groupId, unit, taxSlab,
-//       openingStock, stockValue,
-//       thickness, length, width, weight,
-//       stockMapping, minQty, maxQty,
-//       // purchasePrice, actualPurchasePrice, salesPrice, mrp,
-//       barcodeType, barcode, status,
-//       createdBy, createdType,
-//     } = req.body;
-
-//     // itemCategory company ka hi ho (code settings bhi yahin se lete hain)
-//     const categoryRows = await selectWithJoins(
-//       "itemcategory",
-//       [],
-//       { itemCategoryId, companyId, delete: 0 },
-//       ["itemCategoryId", "itemCodeType", "prefix", "suffix", "serialNo"]
-//     );
-//     if (categoryRows.length === 0) {
-//       return errorResponse(res, "Selected item category is invalid.");
-//     }
-//     const category = categoryRows[0].toJSON ? categoryRows[0].toJSON() : categoryRows[0];
-
-//     // Auto category: code server banayega (frontend ka bheja code ignore).
-//     // Manual category: user ka code.
-//     let finalItemCode = itemCode.trim();
-//     if (category.itemCodeType === "auto") {
-//       finalItemCode = await generateNextItemCode(companyId, category);
-//     }
-
-//     // itemCode company-wise unique
-//     const codeExists = await selectWithJoins(
-//       "itemmaster", [], { itemCode: finalItemCode, companyId, delete: 0 }, ["itemId"]
-//     );
-//     if (codeExists.length > 0) {
-//       return errorResponse(res, "Item code already exists. Please enter a different code.");
-//     }
-
-//     // group company ka hi ho
-//     const groupValid = await selectWithJoins(
-//       "itemgroup", [], { itemGroupId: groupId, companyId, delete: 0 }, ["itemGroupId"]
-//     );
-//     if (groupValid.length === 0) {
-//       return errorResponse(res, "Selected group is invalid.");
-//     }
-
-//     // ---- Barcode resolve karo — manual value ya server-generated ----
-//     let finalBarcode = "";
-//     if (barcodeType === "generate") {
-//       let attempts = 0;
-//       do {
-//         finalBarcode = await generateBarcodeForCompany(companyId);
-//         const clash = await selectWithJoins(
-//           "itemmaster", [], { barcode: finalBarcode, companyId, delete: 0 }, ["itemId"]
-//         );
-//         if (clash.length === 0) break;
-//         attempts++;
-//       } while (attempts < 5);
-//     } else {
-//       finalBarcode = (barcode || "").trim();
-//     }
-
-//     if (finalBarcode) {
-//       const barcodeExists = await selectWithJoins(
-//         "itemmaster", [], { barcode: finalBarcode, companyId, delete: 0 }, ["itemId"]
-//       );
-//       if (barcodeExists.length > 0) {
-//         return errorResponse(res, "This barcode is already in use. Please choose a different one.");
-//       }
-//     }
-
-//     const payload = {
-//       companyId,
-//       itemCode: finalItemCode,
-//       itemName: itemName.trim(),
-//       shortName: shortName.trim(),
-//       hsnCode: hsnCode.trim(),
-//       itemLocation: itemLocation || "",
-//       itemCategoryId,
-//       groupId,
-//       unit,
-//       taxSlab,
-//       openingStock,
-//       stockValue,
-//       thickness,
-//       length,
-//       width,
-//       weight,
-//       stockMapping: Boolean(stockMapping),
-//       minQty: stockMapping ? minQty : null,
-//       maxQty: stockMapping ? maxQty : null,
-//       // purchasePrice,
-//       // actualPurchasePrice,
-//       // salesPrice,
-//       // mrp,
-//       barcodeType,
-//       barcode: finalBarcode || null,
-//       status: status || "active",
-//       createdBy,
-//       createdType,
-//       delete: 0,
-//     };
-
-//     const item = await saveModel("itemmaster", payload);
-
-//     return successResponse(res, item, "Item created successfully");
-//   } catch (error) {
-//     if (error?.name === "SequelizeUniqueConstraintError") {
-//       return errorResponse(res, "This barcode or item code is already in use.");
-//     }
-//     return errorResponse(res, "Something Went Wrong", error);
-//   }
-// };
-// ---------------- CREATE ----------------
-// Set ke child items: koi bhi unit, bas isi company ke aur non-deleted
 const validateSetChildren = async (companyId, setChildItems, selfId = null) => {
   const children = (Array.isArray(setChildItems) ? setChildItems : []).map((c) => ({
     itemId: Number(c.itemId),
@@ -321,13 +201,16 @@ const validateSetChildren = async (companyId, setChildItems, selfId = null) => {
     return { error: "An item cannot be added to its own set." };
   }
 
-  const rows = await selectWithJoins(
-    "itemmaster", [], { companyId, delete: 0, itemId: ids }, ["itemId"]
-  );
+const rows = await selectWithJoins(
+  "itemmaster", [], { companyId, delete: 0, itemId: ids }, ["itemId", "itemType"]
+);
   if (rows.length !== ids.length) {
     return { error: "Some selected set items are invalid." };
   }
-
+const hasSetChild = rows.some((r) => String(r.itemType || "").toLowerCase() === "set");
+if (hasSetChild) {
+  return { error: "A set item cannot be added as a child item." };
+}
   return { children };
 };
 // ---------------- CREATE ----------------
@@ -362,7 +245,7 @@ const createItemMaster = async (req, res) => {
 
     // Auto category: code server banayega (frontend ka bheja code ignore).
     // Manual category: user ka code.
-    let finalItemCode = itemCode.trim();
+let finalItemCode = clean(itemCode);
     if (category.itemCodeType === "auto") {
       finalItemCode = await generateNextItemCode(companyId, category);
     }
@@ -395,28 +278,37 @@ const createItemMaster = async (req, res) => {
 
     // unit (UOM) company ka ho, aur uska naam `unit` column ke liye nikalo
     // Static "Set" (unitId null) ya UOM master ka unit
-    const isSet =
-      String(unitId ?? "").toUpperCase() === "SET" ||
-      (!unitId && String(unit || "").trim().toLowerCase() === "set");
+   // ---- Item type decide: sirf explicit "set" mode / setChildItems se ----
+const requestedSet =
+  String(req.body.itemType || "").trim().toLowerCase() === "set" ||
+  (Array.isArray(setChildItems) && setChildItems.length > 0);
 
-    let unitName = "Set";
-    let finalUnitId = null;
-    if (!isSet) {
-      const uomRows = await selectWithJoins(
-        "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
-      );
-      if (uomRows.length === 0) {
-        return errorResponse(res, "Selected unit is invalid.");
-      }
-      unitName = uomRows[0].uomName;
-      finalUnitId = unitId;
-    }
-    let children = [];
-    if (isSet) {
-      const result = await validateSetChildren(companyId, setChildItems);
-      if (result.error) return errorResponse(res, result.error);
-      children = result.children;
-    }
+// ---- Unit resolve ----
+let unitName = "";
+let finalUnitId = null;
+
+if (requestedSet) {
+  // Combo item: static reserved Set ID
+  unitName = STATIC_SET_UNIT_NAME;
+  finalUnitId = STATIC_SET_UNIT_ID;
+} else {
+  // Normal item: UOM master se validate karo (chahe wo "Set" naam ki dynamic UOM ho)
+  const uomRows = await selectWithJoins(
+    "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+  );
+  if (uomRows.length === 0) {
+    return errorResponse(res, "Selected unit is invalid.");
+  }
+  unitName = uomRows[0].uomName;
+  finalUnitId = unitId;
+}
+
+let children = [];
+if (requestedSet) {
+  const result = await validateSetChildren(companyId, setChildItems);
+  if (result.error) return errorResponse(res, result.error);
+  children = result.children;
+}
     // ---- Barcode = Item Code ----
     const finalBarcode = finalItemCode;
     if (await isBarcodeTaken(companyId, finalBarcode)) {
@@ -430,6 +322,7 @@ const createItemMaster = async (req, res) => {
       companyId,
       itemCode: finalItemCode,
       itemName: clean(itemName),
+    itemType: requestedSet ? "set" : "normal",
       shortName: clean(shortName),
       hsnCode: clean(hsnCode),
       itemLocation: itemLocation || "",
@@ -503,6 +396,7 @@ const getItemMasterList = async (req, res) => {
       [
         'itemmaster."itemId"',
         'itemmaster."itemCode"',
+        'itemmaster."itemType"',
         'itemmaster."itemName"',
         'itemmaster."shortName"',
         'itemmaster."hsnCode"',
@@ -593,8 +487,7 @@ const getItemMasterList = async (req, res) => {
 
     const data = (list || []).map((row) => {
       const subGroupName = subGroupMap[String(row.subGroupId)] || "";
-      const isSetItem =
-        String(row.unit || "").trim().toLowerCase() === "set" && !row.unitId;
+  const isSetItem = Number(row.unitId) === STATIC_SET_UNIT_ID; // -1
 
       return {
         ...row,
@@ -819,7 +712,7 @@ const updateItemMaster = async (req, res) => {
     }
 
     const codeExists = await selectWithJoins(
-      "itemmaster", [], { itemCode: itemCode.trim(), companyId, delete: 0 }, ["itemId"]
+      "itemmaster", [], { itemCode: clean(itemCode), companyId, delete: 0 }, ["itemId"]
     );
     const codeTakenByOther = codeExists.some((row) => String(row.itemId) !== String(itemId));
     if (codeTakenByOther) {
@@ -851,28 +744,35 @@ const updateItemMaster = async (req, res) => {
     }
 
     // Static "Set" (unitId null) ya UOM master ka unit
-    const isSet =
-      String(unitId ?? "").toUpperCase() === "SET" ||
-      (!unitId && String(unit || "").trim().toLowerCase() === "set");
+ // ---- Item type decide: sirf explicit "set" mode / setChildItems se ----
+const requestedSet =
+  String(req.body.itemType || "").trim().toLowerCase() === "set" ||
+  (Array.isArray(setChildItems) && setChildItems.length > 0);
 
-    let unitName = "Set";
-    let finalUnitId = null;
-    if (!isSet) {
-      const uomRows = await selectWithJoins(
-        "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
-      );
-      if (uomRows.length === 0) {
-        return errorResponse(res, "Selected unit is invalid.");
-      }
-      unitName = uomRows[0].uomName;
-      finalUnitId = unitId;
-    }
-    let children = [];
-    if (isSet) {
-      const result = await validateSetChildren(companyId, setChildItems, itemId);
-      if (result.error) return errorResponse(res, result.error);
-      children = result.children;
-    }
+// ---- Unit resolve ----
+let unitName = "";
+let finalUnitId = null;
+
+if (requestedSet) {
+  unitName = STATIC_SET_UNIT_NAME;
+  finalUnitId = STATIC_SET_UNIT_ID;
+} else {
+  const uomRows = await selectWithJoins(
+    "uom", [], { uomId: unitId, companyId, delete: 0 }, ["uomId", "uomName"]
+  );
+  if (uomRows.length === 0) {
+    return errorResponse(res, "Selected unit is invalid.");
+  }
+  unitName = uomRows[0].uomName;
+  finalUnitId = unitId;
+}
+
+let children = [];
+if (requestedSet) {
+  const result = await validateSetChildren(companyId, setChildItems, itemId);
+  if (result.error) return errorResponse(res, result.error);
+  children = result.children;
+}
     // ---- Barcode (temporarily disabled) ----
     // (purana commented barcode block yahan jaisa tha waisa hi rakh sakte ho)
 
@@ -881,6 +781,7 @@ const updateItemMaster = async (req, res) => {
       {
         itemCode: clean(itemCode),
         itemName: clean(itemName),
+     itemType: requestedSet ? "set" : "normal",
         shortName: clean(shortName),
         hsnCode: clean(hsnCode),
         itemLocation: itemLocation || "",
@@ -1195,6 +1096,7 @@ const getVehicleItemList = async (req, res) => {
       },
       [
         'itemmaster."itemId"',
+        'itemmaster."itemType"',
         'itemmaster."itemCode"',
         'itemmaster."itemName"',
         'itemmaster."hsnCode"',
@@ -1939,11 +1841,8 @@ const bulkImportItemMaster = async (req, res) => {
         groupId,
         subGroupId,
 
-        unit: clean(row.unit),
-        unitId:
-          clean(row.unit).trim().toLowerCase() === "set"
-            ? null
-            : uomMap.get(clean(row.unit).trim().toLowerCase()) || null,
+        unit: row.unit,
+     unitId: uomMap.get(clean(row.unit).trim().toLowerCase()) || null,
         taxSlab: clean(row.taxSlab),
 
         thickness: clean(row.thickness) || null,
@@ -2006,6 +1905,7 @@ const bulkImportItemMaster = async (req, res) => {
         itemName: row.itemName,
         shortName: row.shortName,
         hsnCode: row.hsnCode,
+itemType: "normal",
 
         itemLocation: row.itemLocation,
 
@@ -2225,6 +2125,7 @@ const getSetItemsList = async (req, res) => {
       {
         'itemmaster."companyId"': companyId,
         'itemmaster."delete"': 0,
+        'itemmaster."itemType"': 'normal', 
       },
       [
         'itemmaster."itemId"',
