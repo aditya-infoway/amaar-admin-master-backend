@@ -168,7 +168,7 @@ const getStockReportList = async (req, res) => {
     // ---------------------------------------------------------
     // FINAL STOCK REPORT DATA
     // ---------------------------------------------------------
-      const data = visibleItems.map((item) => {
+    const data = visibleItems.map((item) => {
       // Opening stock from Item Master
       const openingStock = Number(item.openingStock) || 0;
 
@@ -273,7 +273,7 @@ const getStockReportDetails = async (req, res) => {
     if (purchaseIds.length) {
       const purchases = await selectWithJoins(
         "purchase", [], { purchaseId: purchaseIds, companyId, delete: 0 },
-        ["purchaseId", "purchaseBillNo", "purchaseDate", "accountId"]
+        ["purchaseId","billNo",  "purchaseBillNo", "purchaseDate", "accountId"]
       );
       purchases.forEach((p) => { purchaseMap[p.purchaseId] = p; });
     }
@@ -286,16 +286,16 @@ const getStockReportDetails = async (req, res) => {
     }
 
     // ---- ✅ NEW — Issue records (Outward) ----
-   const itemIssues = await selectWithJoins(
-  "itemissue", [],
-  { itemId, companyId, delete: 0 },
-  ["itemIssueId", "itemRequestId", "jobCardId", "qty", "issuedTo", "billNo", "issueNo", "issueDate", "created"]
-);
-const itemReturns = await selectWithJoins(
-  "itemreturn", [],
-  { itemId, companyId, delete: 0 },
-  ["itemReturnId", "itemRequestId", "jobCardId", "qty", "returnedBy", "returnNo", "returnDate", "created"]
-);
+    const itemIssues = await selectWithJoins(
+      "itemissue", [],
+      { itemId, companyId, delete: 0 },
+      ["itemIssueId", "itemRequestId", "jobCardId", "qty", "issuedTo", "billNo", "issueNo", "issueDate", "created"]
+    );
+    const itemReturns = await selectWithJoins(
+      "itemreturn", [],
+      { itemId, companyId, delete: 0 },
+      ["itemReturnId", "itemRequestId", "jobCardId", "qty", "returnedBy", "returnNo", "returnDate", "created"]
+    );
     const issuedEmployeeIds = [
       ...new Set([
         ...itemIssues.map((d) => d.issuedTo),
@@ -313,19 +313,19 @@ const itemReturns = await selectWithJoins(
     // itemRequestId -> Sales Order ka Client Name
     const clientByReq = {};
     // jobCardId -> Customer Name
-const partyByJobCard = {};
-const jobCardIds = [
-  ...new Set([...itemIssues, ...itemReturns].map((d) => d.jobCardId).filter(Boolean)),
-];
-if (jobCardIds.length) {
-  const jobCards = await selectWithJoins(
-    "jobcard", [], { jobCardId: jobCardIds, companyId, delete: 0 },
-    ["jobCardId", "jobCardNo", "customerName"]   // ⚠️ apne jobcard table ka customer column yahan likho
-  );
-  jobCards.forEach((j) => {
-    partyByJobCard[j.jobCardId] = j.customerName || j.jobCardNo || "";
-  });
-}
+    const partyByJobCard = {};
+    const jobCardIds = [
+      ...new Set([...itemIssues, ...itemReturns].map((d) => d.jobCardId).filter(Boolean)),
+    ];
+    if (jobCardIds.length) {
+      const jobCards = await selectWithJoins(
+        "jobcard", [], { jobCardId: jobCardIds, companyId, delete: 0 },
+        ["jobCardId", "jobCardNo", "customerName"]   // ⚠️ apne jobcard table ka customer column yahan likho
+      );
+      jobCards.forEach((j) => {
+        partyByJobCard[j.jobCardId] = j.customerName || j.jobCardNo || "";
+      });
+    }
     const reqIds = [
       ...new Set([...itemIssues, ...itemReturns].map((d) => d.itemRequestId).filter(Boolean)),
     ];
@@ -367,7 +367,7 @@ if (jobCardIds.length) {
     // Sales (Sales Order etc.) - not built yet. When ready, push entries like:
     // { date, type: "Sales Order", partyName, voucherNo,
     //   qtyIn: 0, qtyOut: qty, reserve: qty, isSales: true, sortKey: date }
-       // Sales (Sales Order etc.) lines
+    // Sales (Sales Order etc.) lines
     const toTs = (v) => {
       if (!v) return 0;
       const t = new Date(v).getTime();
@@ -399,7 +399,7 @@ if (jobCardIds.length) {
         date: purchaseMap[d.purchaseId]?.purchaseDate || "",
         type: "Purchase",
         partyName: accountMap[purchaseMap[d.purchaseId]?.accountId] || "",
-        voucherNo: purchaseMap[d.purchaseId]?.purchaseBillNo || "",
+       voucherNo: purchaseMap[d.purchaseId]?.billNo || "",
         qtyIn: Number(d.qty) || 0,
         qtyOut: 0,
         reserve: 0,
@@ -411,7 +411,7 @@ if (jobCardIds.length) {
         return {
           date: dt,
           type: "Issue",
-        partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.issuedTo] || "",
+          partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.issuedTo] || "",
           voucherNo: d.issueNo || d.billNo || "-",
           qtyIn: 0,
           qtyOut: Number(d.qty) || 0,
@@ -425,7 +425,7 @@ if (jobCardIds.length) {
         return {
           date: dt,
           type: "Return",
-         partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.returnedBy] || "",
+          partyName: clientByReq[d.itemRequestId] || partyByJobCard[d.jobCardId] || employeeMap[d.returnedBy] || "",
           voucherNo: d.returnNo || "-",
           qtyIn: Number(d.qty) || 0, // return = stock IN
           qtyOut: 0,
