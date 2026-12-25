@@ -557,50 +557,56 @@ const getPurchaseOrderById = async (req, res) => {
       [],
       { purchaseOrderId: id, companyId, delete: 0 },
       [
-        "purchaseOrderId",
-        "poNumber",
-        "poDate",
-        "requiredDate",
-        "branchId",
-        "narration",
-        "taxableValue",
-        "gstAmount",
-        "discountAmount",
-        "roundAmount",
-        "grandTotal",
-        "status",
-          "createdBy",    
-    "createdType",
+        "purchaseOrderId", "poNumber", "poDate", "requiredDate", "branchId",
+        "narration", "taxableValue", "gstAmount", "discountAmount",
+        "roundAmount", "grandTotal", "status", "createdBy", "createdType",
       ],
     );
     if (rows.length === 0)
       return requiredmessage(res, "Purchase order not found");
+    const po = rows[0];
 
     const items = await selectWithJoins(
       "purchaseorderdetails",
       [],
       { purchaseOrderId: id, companyId, delete: 0 },
       [
-        "purchaseOrderDetailsId",
-        "itemId",
-        "supplierId",
-        "itemCode",
-        "itemName",
-        "hsnCode",
-        "uom",
-        "qty",
-        "rate",
-        "discount",
-        "taxable",
-        "gstPct",
-        "gstAmt",
-        "total",
+        "purchaseOrderDetailsId", "itemId", "supplierId", "itemCode",
+        "itemName", "hsnCode", "uom", "qty", "rate", "discount", "taxable",
+        "gstPct", "gstAmt", "total",
       ],
     );
 
+    // ek PO = ek supplier
+    let supplier = null;
+    if (items[0]?.supplierId) {
+      const accounts = await selectWithJoins(
+        "account",
+        [],
+        { id: items[0].supplierId, companyId },
+        ["id", "accountName", "mobileNo", "gstNo"],
+      );
+      supplier = accounts[0] || null;
+    }
+
+    let branchName = "Main Branch";
+    if (po.branchId) {
+      try {
+        const branches = await selectWithJoins(
+          "branch",
+          [],
+          { branchId: po.branchId, companyId, delete: 0 },
+          ["branchName"],
+        );
+        branchName = branches[0]?.branchName || branchName;
+      } catch (e) {
+        // branch na mile to default naam
+      }
+    }
+
     return successResponse(
       res,
-      { ...rows[0], items },
+      { ...po, items, supplier, branchName },
       "Purchase order fetched successfully",
     );
   } catch (error) {

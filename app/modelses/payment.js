@@ -40,17 +40,18 @@ module.exports = sequelize => {
       allowNull: true,
       field: "purchaseId"
     },
- salesId: {
+    paymentProof: { type: DataTypes.STRING(255), allowNull: true, field: "paymentProof" },
+    salesId: {
       type: DataTypes.INTEGER,
       allowNull: true,
       field: "salesId"
     },
     invoiceId: {
-  type: DataTypes.INTEGER,
-  allowNull: true,
-  field: "invoiceId",
-},
-       salesOrderId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "invoiceId",
+    },
+    salesOrderId: {
       type: DataTypes.INTEGER,
       allowNull: true,
       field: "salesOrderId"

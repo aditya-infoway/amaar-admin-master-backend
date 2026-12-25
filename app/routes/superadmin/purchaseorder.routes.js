@@ -1,5 +1,6 @@
 const { errorResponse } = require("../../helper/index.js");
 const purchaseOrder = require("../../controllers/superadmin/controller/purchaseordercontroller.js");
+const { printPurchaseOrder } = require("../../controllers/superadmin/controller/purchaseOrderPrint.js");
 const purchaseOrderValidation = require("../../controllers/superadmin/validator/purchaseordervalidator.js");
 const { superAdminAuth } = require("../../helper/superAdminAuth.js");
 
@@ -17,10 +18,10 @@ module.exports = (app) => {
   routes.get("/next-po-no", purchaseOrder.getNextPoNumber);
   routes.get("/next-serial-no", purchaseOrder.getNextSerialNo);
   routes.get("/item-suppliers/:itemId", purchaseOrder.getItemSupplierInfo);
-   routes.get("/indent-items/:indentId", purchaseOrder.getIndentItemsForPO);
-   routes.get("/vendor-history/:vendorId", purchaseOrder.getVendorHistory);
+  routes.get("/indent-items/:indentId", purchaseOrder.getIndentItemsForPO);
+  routes.get("/vendor-history/:supplierId", purchaseOrder.getVendorHistory);
   routes.get("/list", purchaseOrder.getPurchaseOrderList);
-  // routes.get("/indent-items/:indentId", purchaseOrder.getIndentItemsForPO);
+  routes.get("/print/:id", printPurchaseOrder);
   routes.get("/:id", purchaseOrder.getPurchaseOrderById);
 
   routes.post("/create", validate(purchaseOrderValidation.createPurchaseOrder), purchaseOrder.createPurchaseOrder);

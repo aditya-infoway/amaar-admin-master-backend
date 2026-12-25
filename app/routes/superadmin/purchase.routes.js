@@ -16,6 +16,7 @@ module.exports = (app) => {
 
   routes.get("/next-bill-no", purchase.getNextBillNo);
   routes.get("/list", purchase.getPurchaseList);
+    routes.get("/pending-list", purchase.getPendingPurchaseList);  
   routes.get("/:id", purchase.getPurchaseById);
 
   routes.post("/create", validate(purchaseValidation.createPurchase), purchase.createPurchase);

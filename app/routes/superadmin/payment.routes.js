@@ -4,10 +4,12 @@ const paymentValidation = require("../../controllers/superadmin/validator/paymen
 const { superAdminAuth } = require("../../helper/superAdminAuth.js");
 const { printCashReceipt } = require("../../controllers/superadmin/controller/cashreceiptprintcontroller.js");
 const { printBankReceipt } = require("../../controllers/superadmin/controller/bankreceiptprintcontroller.js");
+const { createUploader } = require("../../middleware/upload.js");
+const { cleanupProof } = require("../../helper/paymentProof.js");
 var routes = require("express").Router();
 
 const validate = (schema) => (req, res, next) => {
-  const { error } = schema.validate(req.body);
+  const { error } = schema.validate(req.body || {});
   if (error) {
     const message = error.details.map((i) => i.message).join(",");
     return errorResponse(res, message);
@@ -15,31 +17,39 @@ const validate = (schema) => (req, res, next) => {
   next();
 };
 
+// multer ka error (file size / type) bhi normal JSON response me jaye
+const uploadSingle = createUploader("payment-proof").single("paymentProof");
+const uploadProof = (req, res, next) => {
+  uploadSingle(req, res, (err) => (err ? errorResponse(res, err.message) : next()));
+};
+const proofUpload = [uploadProof, cleanupProof];
+
 module.exports = (app) => {
   routes.use(superAdminAuth);
 
   routes.get("/next-voucher-no", payment.getNextVoucherNo);
 
+  // Cash / Bank Payment
   routes.get("/cash/list", payment.getCashPaymentList);
-  routes.post("/cash/create", validate(paymentValidation.createCashPayment), payment.createCashPayment);
-routes.get("/cash-receipt/print/:id", printCashReceipt);
-routes.get("/bank-receipt/print/:id", printBankReceipt);
+  routes.post("/cash/create", proofUpload, validate(paymentValidation.createCashPayment), payment.createCashPayment);
   routes.get("/bank/list", payment.getBankPaymentList);
-  routes.post("/bank/create", validate(paymentValidation.createBankPayment), payment.createBankPayment);
+  routes.post("/bank/create", proofUpload, validate(paymentValidation.createBankPayment), payment.createBankPayment);
 
-  routes.get("/cash-book", payment.getCashBook);  
+  // Books
+  routes.get("/cash-book", payment.getCashBook);
   routes.get("/bank-book", payment.getBankBook);
 
+  // Cash / Bank Receipt
   routes.get("/cash-receipt/list", payment.getCashReceiptList);
-routes.post("/cash-receipt/create", validate(paymentValidation.createCashReceipt), payment.createCashReceipt);
+  routes.post("/cash-receipt/create", proofUpload, validate(paymentValidation.createCashReceipt), payment.createCashReceipt);
+  routes.get("/cash-receipt/print/:id", printCashReceipt);
+  routes.get("/bank-receipt/list", payment.getBankReceiptList);
+  routes.post("/bank-receipt/create", proofUpload, validate(paymentValidation.createBankReceipt), payment.createBankReceipt);
+  routes.get("/bank-receipt/print/:id", printBankReceipt);
 
-routes.get("/bank-receipt/list", payment.getBankReceiptList);
-routes.post("/bank-receipt/create", validate(paymentValidation.createBankReceipt), payment.createBankReceipt);
-routes.post(
-  "/contra/create",
-  validate(paymentValidation.createContra),
-  payment.createContra
-);
-routes.get("/contra/list", payment.getContraList);
+  // Contra
+  routes.get("/contra/list", payment.getContraList);
+  routes.post("/contra/create", proofUpload, validate(paymentValidation.createContra), payment.createContra);
+
   app.use("/payment", routes);
 };

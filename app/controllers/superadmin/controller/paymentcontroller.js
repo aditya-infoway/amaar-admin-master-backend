@@ -10,7 +10,7 @@ const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
 const { updateAccountBalance } = require("../../../helper/accountBalance.js");
 const { resolveCreatedByNames, getCreatedByName } = require("../../../helper/resolveCreatedBy.js");
-
+const { getPurchasePending } = require("../../../helper/purchasePending.js");
 const VOUCHER_CONFIG = {
   "CASH PAYMENT": { prefix: "CASH PAYMENT" },
   "BANK PAYMENT": { prefix: "BANK PAYMENT" },
@@ -19,7 +19,7 @@ const VOUCHER_CONFIG = {
   "CONTRA": { prefix: "CONTRA" },
   "JOURNAL": { prefix: "JV" },
 };
-
+const { getProofPath } = require("../../../helper/paymentProof.js");
 // ---------------- GET NEXT VOUCHER NO (generic — sab voucher types ke liye) ----------------
 const getNextVoucherNo = async (req, res) => {
   try {
@@ -50,12 +50,13 @@ const getNextVoucherNo = async (req, res) => {
 };
 
 // ---------------- CREATE CASH PAYMENT (Manual mode only) ----------------
+// ---------------- CREATE CASH PAYMENT (Manual + Purchase mode) ----------------
 const createCashPayment = async (req, res) => {
   try {
     const companyId = req.companyId;
     const {
       cashAccountId, voucherNo, date, oppAccountId, amount, narration, financialYearId,
-      createdBy, createdType,
+      createdBy, createdType, purchaseId,
     } = req.body;
 
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
@@ -77,8 +78,24 @@ const createCashPayment = async (req, res) => {
     const cashRows = await selectWithJoins("account", [], { id: cashAccountId, companyId, delete: 0 }, ["id"]);
     if (cashRows.length === 0) return errorResponse(res, "Selected cash account is invalid.");
 
+    // ---- Purchase se payment ho to: bill validate, opp account bill ki party hi hogi ----
+    let finalOppAccountId = oppAccountId;
+    let moduleCode = "CP";
+    let purchaseIdToSave = null;
+
+    if (purchaseId) {
+      const info = await getPurchasePending(Number(purchaseId), companyId);
+      if (!info) return errorResponse(res, "Selected purchase bill is invalid or not a credit bill.");
+      if (Number(amount) > info.pendingAmount + 0.001) {
+        return errorResponse(res, `Amount cannot exceed pending amount (${info.pendingAmount.toFixed(2)}).`);
+      }
+      finalOppAccountId = info.accountId;   // frontend se jo bhi aaye, bill ki party hi lagegi
+      moduleCode = "PCP";
+      purchaseIdToSave = info.purchaseId;
+    }
+
     // ---- Opp account validate ----
-    const oppRows = await selectWithJoins("account", [], { id: oppAccountId, companyId, delete: 0 }, ["id"]);
+    const oppRows = await selectWithJoins("account", [], { id: finalOppAccountId, companyId, delete: 0 }, ["id"]);
     if (oppRows.length === 0) return errorResponse(res, "Selected opp. account is invalid.");
 
     // ---- Cash Payment logic: Cash Account CR (paisa bahar gaya), Opp Account DR ----
@@ -86,26 +103,27 @@ const createCashPayment = async (req, res) => {
       companyId,
       financialYearId: fy.financialYearId,
       voucherType: "CASH PAYMENT",
-      paymentCollectedByModules: "CP",
+      paymentCollectedByModules: moduleCode,
       voucherNo,
       date,
       selfAccountId: cashAccountId,
       selfDrOrCr: "CR",
-      accountId: oppAccountId,
+      accountId: finalOppAccountId,
       accountDrOrCr: "DR",
       amount: Number(amount),
       narration: narration || "",
       paymentMode: "CASH",
-      // dynamic — API se aaya to wo, warna companyId + "Super Admin" fallback
+      purchaseId: purchaseIdToSave,
+      paymentProof: getProofPath(req),
       createdBy: createdBy != null ? Number(createdBy) : companyId,
       createdType: createdType || "Super Admin",
       status: "active",
       delete: 0,
     });
-
+    res.locals.proofSaved = true;
     // ---- Balance update — dono accounts ----
-    await updateAccountBalance(cashAccountId, amount, "CR", companyId);
-    await updateAccountBalance(oppAccountId, amount, "DR", companyId);
+    await updateAccountBalance(cashAccountId, Number(amount), "CR", companyId);
+    await updateAccountBalance(finalOppAccountId, Number(amount), "DR", companyId);
 
     return successResponse(res, { id: payment.paymentId, voucherNo }, "Cash payment saved successfully");
   } catch (error) {
@@ -117,13 +135,14 @@ const createCashPayment = async (req, res) => {
 };
 
 // ---------------- CREATE BANK PAYMENT (Manual mode only) ----------------
+// ---------------- CREATE BANK PAYMENT (Manual + Purchase mode) ----------------
 const createBankPayment = async (req, res) => {
   try {
     const companyId = req.companyId;
     const {
       bankAccountId, voucherNo, date, oppAccountId, amount, transactionMode,
       chequeNo, chequeDate, chequeClearDate, narration, financialYearId,
-      createdBy, createdType,
+      createdBy, createdType, purchaseId,
     } = req.body;
 
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
@@ -145,8 +164,24 @@ const createBankPayment = async (req, res) => {
     const bankRows = await selectWithJoins("account", [], { id: bankAccountId, companyId, delete: 0 }, ["id"]);
     if (bankRows.length === 0) return errorResponse(res, "Selected bank account is invalid.");
 
+    // ---- Purchase se payment ho to: bill validate, opp account bill ki party hi hogi ----
+    let finalOppAccountId = oppAccountId;
+    let moduleCode = "BP";
+    let purchaseIdToSave = null;
+
+    if (purchaseId) {
+      const info = await getPurchasePending(Number(purchaseId), companyId);
+      if (!info) return errorResponse(res, "Selected purchase bill is invalid or not a credit bill.");
+      if (Number(amount) > info.pendingAmount + 0.001) {
+        return errorResponse(res, `Amount cannot exceed pending amount (${info.pendingAmount.toFixed(2)}).`);
+      }
+      finalOppAccountId = info.accountId;
+      moduleCode = "PBP";
+      purchaseIdToSave = info.purchaseId;
+    }
+
     // ---- Opp account validate ----
-    const oppRows = await selectWithJoins("account", [], { id: oppAccountId, companyId, delete: 0 }, ["id"]);
+    const oppRows = await selectWithJoins("account", [], { id: finalOppAccountId, companyId, delete: 0 }, ["id"]);
     if (oppRows.length === 0) return errorResponse(res, "Selected opp. account is invalid.");
 
     // ---- Cheque mode ho to cheque fields double-check server side ----
@@ -161,11 +196,11 @@ const createBankPayment = async (req, res) => {
       financialYearId: fy.financialYearId,
       voucherType: "BANK PAYMENT",
       voucherNo,
-      paymentCollectedByModules: "BP",
+      paymentCollectedByModules: moduleCode,
       date,
       selfAccountId: bankAccountId,
       selfDrOrCr: "CR",
-      accountId: oppAccountId,
+      accountId: finalOppAccountId,
       accountDrOrCr: "DR",
       amount: Number(amount),
       narration: narration || "",
@@ -173,16 +208,17 @@ const createBankPayment = async (req, res) => {
       chequeNo: modeUpper === "CHEQUE" ? chequeNo : null,
       chequeDate: modeUpper === "CHEQUE" ? chequeDate : null,
       chequeClearDate: modeUpper === "CHEQUE" ? (chequeClearDate || null) : null,
-      // dynamic
+      purchaseId: purchaseIdToSave,
+      paymentProof: getProofPath(req),
       createdBy: createdBy != null ? Number(createdBy) : companyId,
       createdType: createdType || "Super Admin",
       status: "active",
       delete: 0,
     });
-
+    res.locals.proofSaved = true;
     // ---- Balance update — dono accounts ----
-    await updateAccountBalance(bankAccountId, amount, "CR", companyId);
-    await updateAccountBalance(oppAccountId, amount, "DR", companyId);
+    await updateAccountBalance(bankAccountId, Number(amount), "CR", companyId);
+    await updateAccountBalance(finalOppAccountId, Number(amount), "DR", companyId);
 
     return successResponse(res, { id: payment.paymentId, voucherNo }, "Bank payment saved successfully");
   } catch (error) {
@@ -207,7 +243,7 @@ const getCashPaymentList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount","paymentCollectedByModules", "narration", "createdBy", "createdType",
+        "amount", "paymentCollectedByModules", "narration", "paymentProof", "createdBy", "createdType",
       ]
     );
 
@@ -225,12 +261,13 @@ const getCashPaymentList = async (req, res) => {
     const data = rows.map(r => ({
       id: String(r.paymentId),
       voucherNo: r.voucherNo,
-       type: r.paymentCollectedByModules || "",
+      type: r.paymentCollectedByModules || "",
       date: r.date,
       cashAccount: accMap[r.selfAccountId] || "",
       oppAccount: accMap[r.accountId] || "",
       amount: String(r.amount),
       narration: r.narration || "",
+      paymentProof: r.paymentProof || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));
@@ -255,7 +292,7 @@ const getBankPaymentList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount", "paymentMode","paymentCollectedByModules",  "narration", "createdBy", "createdType",
+        "amount", "paymentMode", "paymentCollectedByModules", "narration", "paymentProof", "createdBy", "createdType",
       ]
     );
 
@@ -271,13 +308,14 @@ const getBankPaymentList = async (req, res) => {
     const data = rows.map(r => ({
       id: String(r.paymentId),
       voucherNo: r.voucherNo,
-         type: r.paymentCollectedByModules || "",
+      type: r.paymentCollectedByModules || "",
       date: r.date,
       bankAccount: accMap[r.selfAccountId] || "",
       oppAccount: accMap[r.accountId] || "",
       amount: String(r.amount),
       transactionMode: (r.paymentMode || "").toLowerCase(),
       narration: r.narration || "",
+      paymentProof: r.paymentProof || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));
@@ -426,7 +464,7 @@ const getCashBook = async (req, res) => {
     const paymentFields = [
       "paymentId", "voucherNo", "date", "voucherType", "paymentCollectedByModules",
       "selfAccountId", "accountId", "selfDrOrCr", "accountDrOrCr", "amount", "narration",
-      "createdBy", "createdType",
+      "createdBy", "createdType", "paymentProof",
     ];
 
     // ---- Cash Payment/Receipt rows (self side hamesha cash) ----
@@ -461,6 +499,7 @@ const getCashBook = async (req, res) => {
             selfDrOrCr: r.selfDrOrCr,          // "CR" — cash bahar gaya
             amount: r.amount,
             narration: r.narration,
+            paymentProof: r.paymentProof,
             createdBy: r.createdBy,
             createdType: r.createdType,
           };
@@ -477,6 +516,7 @@ const getCashBook = async (req, res) => {
           selfDrOrCr: r.accountDrOrCr,       // "DR" — cash andar aaya
           amount: r.amount,
           narration: r.narration,
+          paymentProof: r.paymentProof || "",
           createdBy: r.createdBy,
           createdType: r.createdType,
         };
@@ -528,6 +568,7 @@ const getCashBook = async (req, res) => {
           receipt: receiptAmt ? receiptAmt.toFixed(2) : "",
           payment: paymentAmt ? paymentAmt.toFixed(2) : "",
           narration: r.narration || "",
+             paymentProof: r.paymentProof || "", 
           createdType: r.createdType || "",
           createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
         };
@@ -582,7 +623,7 @@ const getBankBook = async (req, res) => {
       "paymentId", "voucherNo", "date", "voucherType", "paymentCollectedByModules",
       "selfAccountId", "accountId", "selfDrOrCr", "accountDrOrCr", "amount", "narration",
       "paymentMode", "chequeNo", "chequeDate", "chequeClearDate",
-      "createdBy", "createdType",
+      "createdBy", "createdType","paymentProof",
     ];
 
     // ---- Bank Payment/Receipt rows ----
@@ -616,6 +657,7 @@ const getBankBook = async (req, res) => {
         chequeNo: "",
         chequeDate: "",
         chequeClearDate: "",
+        paymentProof: r.paymentProof,
         createdBy: r.createdBy,
         createdType: r.createdType,
       };
@@ -720,6 +762,7 @@ const getBankBook = async (req, res) => {
           chequeDate: r.chequeDate || "",
           clearDate: r.chequeClearDate || "",
           narration: r.narration || "",
+          paymentProof: r.paymentProof || "",
           createdType: r.createdType || "",
           createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
         };
@@ -948,7 +991,7 @@ const createCashReceipt = async (req, res) => {
     const companyId = req.companyId;
     const {
       cashAccountId, voucherNo, date, oppAccountId, amount, narration, financialYearId,
-      createdBy, createdType,  salesId, salesOrderId,
+      createdBy, createdType, salesId, salesOrderId,
     } = req.body;
 
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
@@ -991,15 +1034,16 @@ const createCashReceipt = async (req, res) => {
       paymentMode: "CASH",
       createdBy: createdBy != null ? Number(createdBy) : companyId,
       createdType: createdType || "Super Admin",
-           salesId: salesId ? Number(salesId) : null,           
+      salesId: salesId ? Number(salesId) : null,
       salesOrderId: salesOrderId ? Number(salesOrderId) : null,
+      paymentProof: getProofPath(req),
       status: "active",
       delete: 0,
     });
-
+    res.locals.proofSaved = true;
     // ---- Balance update — dono accounts ----
-    await updateAccountBalance(cashAccountId, amount, "DR", companyId);
-    await updateAccountBalance(oppAccountId, amount, "CR", companyId);
+    await updateAccountBalance(cashAccountId, Number(amount), "DR", companyId);
+    await updateAccountBalance(oppAccountId, Number(amount), "CR", companyId);
 
     return successResponse(res, { id: payment.paymentId, voucherNo }, "Cash receipt saved successfully");
   } catch (error) {
@@ -1120,17 +1164,18 @@ const createBankReceipt = async (req, res) => {
       chequeNo: modeUpper === "CHEQUE" ? chequeNo : null,
       chequeDate: modeUpper === "CHEQUE" ? chequeDate : null,
       chequeClearDate: modeUpper === "CHEQUE" ? (chequeClearDate || null) : null,
-      salesId: salesId ? Number(salesId) : null,          
+      salesId: salesId ? Number(salesId) : null,
       salesOrderId: salesOrderId ? Number(salesOrderId) : null,
+      paymentProof: getProofPath(req),
       createdBy: createdBy != null ? Number(createdBy) : companyId,
       createdType: createdType || "Super Admin",
       status: "active",
       delete: 0,
     });
-
+    res.locals.proofSaved = true;
     // ---- Balance update — dono accounts ----
-    await updateAccountBalance(bankAccountId, amount, "DR", companyId);
-    await updateAccountBalance(oppAccountId, amount, "CR", companyId);
+    await updateAccountBalance(bankAccountId, Number(amount), "DR", companyId);
+    await updateAccountBalance(oppAccountId, Number(amount), "CR", companyId);
 
     return successResponse(res, { id: payment.paymentId, voucherNo }, "Bank receipt saved successfully");
   } catch (error) {
@@ -1154,7 +1199,7 @@ const getCashReceiptList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount", "paymentCollectedByModules", "narration", "paymentMode", "createdBy", "createdType",
+        "amount", "paymentCollectedByModules", "narration", "paymentMode", "paymentProof", "createdBy", "createdType",
       ]
     );
 
@@ -1170,13 +1215,14 @@ const getCashReceiptList = async (req, res) => {
     const data = rows.map(r => ({
       id: String(r.paymentId),
       voucherNo: r.voucherNo,
-            type: r.paymentCollectedByModules || "",
+      type: r.paymentCollectedByModules || "",
       date: r.date,
       cashAccount: accMap[r.selfAccountId] || "",
       oppAccount: accMap[r.accountId] || "",
       amount: String(r.amount),
       narration: r.narration || "",
       paymentMode: r.paymentMode,
+      paymentProof: r.paymentProof || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));
@@ -1201,7 +1247,7 @@ const getBankReceiptList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount", "paymentMode","paymentCollectedByModules", "narration", "createdBy", "createdType",
+        "amount", "paymentMode", "paymentCollectedByModules", "narration", "paymentProof", "createdBy", "createdType",
       ]
     );
 
@@ -1217,13 +1263,14 @@ const getBankReceiptList = async (req, res) => {
     const data = rows.map(r => ({
       id: String(r.paymentId),
       voucherNo: r.voucherNo,
-            type: r.paymentCollectedByModules || "BR",
+      type: r.paymentCollectedByModules || "BR",
       date: r.date,
       bankAccount: accMap[r.selfAccountId] || "",
       oppAccount: accMap[r.accountId] || "",
       amount: String(r.amount),
       transactionMode: (r.paymentMode || "").toLowerCase(),
       narration: r.narration || "",
+      paymentProof: r.paymentProof || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));
@@ -1299,15 +1346,16 @@ const createContra = async (req, res) => {
       amount: Number(amount),
       narration: narration || "",
       paymentMode: "CONTRA",
+      paymentProof: getProofPath(req),
       createdBy: createdBy != null ? Number(createdBy) : companyId,
       createdType: createdType || "Super Admin",
       status: "active",
       delete: 0,
     });
-
+    res.locals.proofSaved = true;
     // ---- Balance update — dono accounts ----
-    await updateAccountBalance(accountId, amount, "CR", companyId);
-    await updateAccountBalance(oppAccountId, amount, "DR", companyId);
+    await updateAccountBalance(accountId, Number(amount), "CR", companyId);
+    await updateAccountBalance(oppAccountId, Number(amount), "DR", companyId);
 
     return successResponse(res, { id: payment.paymentId, voucherNo }, "Contra saved successfully");
   } catch (error) {
@@ -1332,7 +1380,7 @@ const getContraList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount", "paymentCollectedByModules", "narration", "createdBy", "createdType",
+        "amount", "paymentCollectedByModules", "narration", "paymentProof", "createdBy", "createdType",
       ]
     );
 
@@ -1357,6 +1405,7 @@ const getContraList = async (req, res) => {
       oppAccount: accMap[r.accountId] || "",
       amount: String(r.amount),
       narration: r.narration || "",
+      paymentProof: r.paymentProof || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));

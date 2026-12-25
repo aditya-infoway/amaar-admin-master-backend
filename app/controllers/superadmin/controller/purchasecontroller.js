@@ -10,7 +10,7 @@ const { getFinancialYearById } = require("../../../helper/financialYear.js");
 const { generateVoucherNo } = require("../../../helper/billNoGenerator.js");
 const { updateAccountBalance } = require("../../../helper/accountBalance.js");
 const { postPurchaseGst, postPurchaseAccount } = require("../../../helper/gstLedger.js");
-
+const { getPendingPurchases } = require("../../../helper/purchasePending.js");
 // ---------------- Normalize state string for comparison ----------------
 const normalizeState = (s) =>
   (s ?? "").toString().trim().toLowerCase().replace(/\s*\(.*?\)\s*/g, "").replace(/\s+/g, " ");
@@ -657,9 +657,20 @@ const verifyPurchaseItem = async (req, res) => {
     return errorResponse(res, error.message || "Something Went Wrong", error);
   }
 };
+const getPendingPurchaseList = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
 
+    const data = await getPendingPurchases(companyId);
+    return successResponse(res, data, "Pending purchase list fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getNextBillNo,
+  getPendingPurchaseList,
   createPurchase,
   getPurchaseList,
   getPurchaseById,

@@ -26,6 +26,7 @@ const createCashPayment = Joi.object().keys({
   // 👇 naya — dynamic audit fields, dono optional (na bheje to controller fallback use karega)
   createdBy: Joi.number().allow(null),
   createdType: Joi.string().trim().allow("", null),
+    purchaseId: Joi.number().allow(null).optional(),
 });
 
 const createBankPayment = Joi.object().keys({
@@ -68,6 +69,7 @@ const createBankPayment = Joi.object().keys({
   // 👇 naya
   createdBy: Joi.number().allow(null),
   createdType: Joi.string().trim().allow("", null),
+    purchaseId: Joi.number().allow(null).optional(),
 });
 
 
