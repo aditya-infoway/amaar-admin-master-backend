@@ -71,7 +71,12 @@ const getLocationList = async (req, res) => {
     if (!companyId) {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
+ const { status } = req.query;
 
+    const whereClause = { companyId, delete: 0 };
+    if (status === "active" || status === "inactive") {
+      whereClause.status = status;
+    }
     const list = await selectWithJoins(
       "location",
       [],
@@ -283,9 +288,50 @@ const deleteLocation = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- TOGGLE STATUS ----------------
+const toggleLocationStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
 
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    const { locationId, status } = req.body;
+
+    if (!locationId || !status) {
+      return requiredmessage(res, "Location ID and status are required");
+    }
+
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const existing = await selectWithJoins(
+      "location",
+      [],
+      { locationId, companyId, delete: 0 },
+      ["locationId"]
+    );
+
+    if (existing.length === 0) {
+      return requiredmessage(res, "Location not found");
+    }
+
+    await updateModelHelper(
+      "location",
+      { status, updated: new Date() },
+      { locationId, companyId }
+    );
+
+    return successResponse(res, {}, "Location status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   createLocation,
+  toggleLocationStatus,
   getLocationList,
   getLocationById,
   updateLocation,

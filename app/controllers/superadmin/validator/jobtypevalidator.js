@@ -34,4 +34,19 @@ const deleteJobType = Joi.object().keys({
   }),
 });
 
-module.exports = { createJobType, updateJobType, deleteJobType };
+const toggleJobTypeStatus = Joi.object().keys({
+  jobTypeId: Joi.number().required().messages({
+    "number.base": "Job Type id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createJobType,
+  updateJobType,
+  deleteJobType,
+  toggleJobTypeStatus, // 👈 add
+};

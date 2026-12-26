@@ -37,9 +37,18 @@ const deleteLocation = Joi.object().keys({
     "number.base": "Location id is required",
   }),
 });
-
+const toggleLocationStatus = Joi.object().keys({
+  locationId: Joi.number().required().messages({
+    "number.base": "Location id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
 module.exports = {
   createLocation,
   updateLocation,
   deleteLocation,
+    toggleLocationStatus,
 };

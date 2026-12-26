@@ -39,4 +39,19 @@ const deleteItemGroup = Joi.object().keys({
   }),
 });
 
-module.exports = { createItemGroup, updateItemGroup, deleteItemGroup };
+const toggleItemGroupStatus = Joi.object().keys({
+  itemGroupId: Joi.number().required().messages({
+    "number.base": "Item Group id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createItemGroup,
+  updateItemGroup,
+  deleteItemGroup,
+  toggleItemGroupStatus, // 👈 add
+};

@@ -58,4 +58,19 @@ const deleteItemCategory = Joi.object().keys({
   }),
 });
 
-module.exports = { createItemCategory, updateItemCategory, deleteItemCategory };
+const toggleItemCategoryStatus = Joi.object().keys({
+  itemCategoryId: Joi.number().required().messages({
+    "number.base": "Item Category id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createItemCategory,
+  updateItemCategory,
+  deleteItemCategory,
+  toggleItemCategoryStatus, 
+};

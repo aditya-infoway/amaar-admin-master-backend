@@ -25,7 +25,11 @@ module.exports = (app) => {
   routes.get("/:id", uom.getUomById);
 
   routes.put("/update", validate(uomValidation.updateUom), uom.updateUom);
-
+routes.put(
+  "/toggle-status",
+  validate(uomValidation.toggleUomStatus),
+  uom.toggleUomStatus
+);
   routes.delete("/delete", validate(uomValidation.deleteUom), uom.deleteUom);
 
   app.use("/master/uom", routes);

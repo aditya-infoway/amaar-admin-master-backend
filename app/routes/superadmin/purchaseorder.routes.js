@@ -21,6 +21,7 @@ module.exports = (app) => {
   routes.get("/indent-items/:indentId", purchaseOrder.getIndentItemsForPO);
   routes.get("/vendor-history/:supplierId", purchaseOrder.getVendorHistory);
   routes.get("/list", purchaseOrder.getPurchaseOrderList);
+  routes.get("/indent-quotes/:indentId", purchaseOrder.getIndentQuotes);
   routes.get("/print/:id", printPurchaseOrder);
   routes.get("/:id", purchaseOrder.getPurchaseOrderById);
 

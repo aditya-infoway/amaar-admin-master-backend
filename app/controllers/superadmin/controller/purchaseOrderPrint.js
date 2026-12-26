@@ -24,6 +24,47 @@ const fileToDataUri = (relPath) => {
   }
 };
 
+// supplier + address
+const getSupplier = async (id, companyId) => {
+  if (!id) return {};
+  const [acc = {}] = await selectWithJoins(
+    "account",
+    [],
+    { id, companyId },
+    [
+      "accountName", "addressLine1", "addressLine2", "cityName",
+      "stateName", "pincode", "mobileNo", "gstNo",
+    ],
+  );
+  return {
+    ...acc,
+    address: [acc.addressLine1, acc.addressLine2, acc.cityName, acc.stateName, acc.pincode]
+      .filter(Boolean).join(", "),
+  };
+};
+
+const getCompany = async (companyId) => {
+  const [c = {}] = await selectWithJoins(
+    "companydetails",
+    [],
+    { companyId, delete: 0 },
+    [
+      "companyName", "addressLine1", "addressLine2", "city", "pinCode",
+      "state", "mobile", "email", "gstNo", "panNo", "logo",
+    ],
+  );
+  return {
+    companyName: c.companyName || "",
+    address: [c.addressLine1, c.addressLine2, c.city, c.state, c.pinCode].filter(Boolean).join(", "),
+    mobileNo: c.mobile || "",
+    email: c.email || "",
+    gstNo: c.gstNo || "",
+    panNo: c.panNo || "",
+    logo: fileToDataUri(c.logo),
+  };
+};
+
+// ---------------- SAVED PO KA PRINT ----------------
 const printPurchaseOrder = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -47,44 +88,10 @@ const printPurchaseOrder = async (req, res) => {
       [["purchaseOrderDetailsId", "ASC"]],
     );
 
-    let supplier = {};
-    if (items[0]?.supplierId) {
-      const [acc = {}] = await selectWithJoins(
-        "account",
-        [],
-        { id: items[0].supplierId, companyId },
-        [
-          "accountName", "addressLine1", "addressLine2", "cityName",
-          "stateName", "pincode", "mobileNo", "gstNo",
-        ],
-      );
-      supplier = {
-        ...acc,
-        address: [acc.addressLine1, acc.addressLine2, acc.cityName, acc.stateName, acc.pincode]
-          .filter(Boolean).join(", "),
-      };
-    }
-
-    const [c = {}] = await selectWithJoins(
-      "companydetails",
-      [],
-      { companyId, delete: 0 },
-      [
-        "companyName", "addressLine1", "addressLine2", "city", "pinCode",
-        "state", "mobile", "email", "gstNo", "panNo", "logo",
-      ],
-    );
-    const company = {
-      companyName: c.companyName || "",
-      address: [c.addressLine1, c.addressLine2, c.city, c.state, c.pinCode].filter(Boolean).join(", "),
-      mobileNo: c.mobile || "",
-      email: c.email || "",
-      gstNo: c.gstNo || "",
-      panNo: c.panNo || "",
-      logo: fileToDataUri(c.logo),
-    };
-
+    const supplier = await getSupplier(items[0]?.supplierId, companyId);
+    const company = await getCompany(companyId);
     const pdf = await htmlToPdf(buildPurchaseOrderPrintHtml({ company, supplier, po, items }));
+
     const safeName = String(po.poNumber || purchaseOrderId).replace(/[^\w.-]+/g, "-");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Length", pdf.length);

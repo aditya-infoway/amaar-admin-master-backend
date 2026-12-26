@@ -33,7 +33,11 @@ module.exports = (app) => {
     validate(locationValidation.updateLocation),
     location.updateLocation
   );
-
+  routes.put(
+    "/toggle-status",
+    validate(locationValidation.toggleLocationStatus),
+    location.toggleLocationStatus
+  );
   routes.delete(
     "/delete",
     validate(locationValidation.deleteLocation),

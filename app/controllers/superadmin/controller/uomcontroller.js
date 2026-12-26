@@ -71,11 +71,16 @@ const getUomList = async (req, res) => {
     if (!companyId) {
       return requiredmessage(res, "Unauthorized. Please login again.");
     }
+const { status } = req.query;
 
+    const whereClause = { companyId, delete: 0 };
+    if (status === "active" || status === "inactive") {
+      whereClause.status = status;
+    }
     const list = await selectWithJoins(
       "uom",
       [],
-      { companyId, delete: 0 },
+      whereClause, // 👈 yahan whereClause pass karein (pehle { companyId, delete: 0 } tha)
       LIST_FIELDS,
       [["uomId", "DESC"]],
     );
@@ -271,11 +276,52 @@ const deleteUom = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- TOGGLE STATUS ----------------
+const toggleUomStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
 
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    const { uomId, status } = req.body;
+
+    if (!uomId || !status) {
+      return requiredmessage(res, "UOM ID and status are required");
+    }
+
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const existing = await selectWithJoins(
+      "uom",
+      [],
+      { uomId, companyId, delete: 0 },
+      ["uomId"]
+    );
+
+    if (existing.length === 0) {
+      return requiredmessage(res, "Unit / UOM not found");
+    }
+
+    await updateModelHelper(
+      "uom",
+      { status, updated: new Date() },
+      { uomId, companyId }
+    );
+
+    return successResponse(res, {}, "Unit / UOM status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   createUom,
   getUomList,
   getUomById,
   updateUom,
   deleteUom,
+  toggleUomStatus
 };

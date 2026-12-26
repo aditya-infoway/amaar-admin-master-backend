@@ -488,14 +488,38 @@ const getRfqById = async (req, res) => {
       ),
     ]);
 
+    // 👇 createdBy resolve — company ho ya employee
+    let createdByName = "";
+    if (rfq.createdBy) {
+      const companyRows = await selectWithJoins(
+        "company",
+        [],
+        { companyId: rfq.createdBy, delete: 0 },
+        ["companyId", "companyName"],
+      );
+      if (companyRows.length > 0) {
+        createdByName = companyRows[0].companyName;
+      } else {
+        const employeeRows = await selectWithJoins(
+          "employee",
+          [],
+          { employeeId: rfq.createdBy, delete: 0 },
+          ["employeeId", "employeeName"],
+        );
+        if (employeeRows.length > 0) {
+          createdByName = employeeRows[0].employeeName;
+        }
+      }
+    }
+
     const supplierIds = sups.map((s) => s.supplierId);
     const accounts = supplierIds.length
       ? await selectWithJoins(
-        "account",
-        [],
-        { id: supplierIds, companyId, delete: 0 },
-        ["id", "accountName", "mobileNo", "email"],
-      )
+          "account",
+          [],
+          { id: supplierIds, companyId, delete: 0 },
+          ["id", "accountName", "mobileNo", "email"],
+        )
       : [];
     const accMap = new Map(accounts.map((a) => [Number(a.id), a]));
 
@@ -514,6 +538,7 @@ const getRfqById = async (req, res) => {
       res,
       {
         ...rfq,
+        createdBy: createdByName || rfq.createdBy || "",
         indentNo: indentRows[0]?.indentNo || "",
         modelName: indentRows[0]?.modelName || "",
         suppliers,

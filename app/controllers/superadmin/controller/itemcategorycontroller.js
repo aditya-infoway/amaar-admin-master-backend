@@ -150,10 +150,16 @@ const getItemCategoryList = async (req, res) => {
       // TEMPORARY: don't stop listing if sync fails
     }
 
+   const { status } = req.query;
+    const whereClause = { companyId, delete: 0 };
+    if (status === "active" || status === "inactive") {
+      whereClause.status = status;
+    }
+
     const list = await selectWithJoins(
       "itemcategory",
       [],
-      { companyId, delete: 0 },
+      whereClause,
       ITEM_CATEGORY_FIELDS,
       [["itemCategoryId", "DESC"]]
     );
@@ -367,11 +373,52 @@ const deleteItemCategory = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- TOGGLE STATUS ----------------
+const toggleItemCategoryStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
 
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    const { itemCategoryId, status } = req.body;
+
+    if (!itemCategoryId || !status) {
+      return requiredmessage(res, "Item Category ID and status are required");
+    }
+
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const existing = await selectWithJoins(
+      "itemcategory",
+      [],
+      { itemCategoryId, companyId, delete: 0 },
+      ["itemCategoryId"]
+    );
+
+    if (existing.length === 0) {
+      return requiredmessage(res, "Item category not found");
+    }
+
+    await updateModelHelper(
+      "itemcategory",
+      { status, updated: new Date() },
+      { itemCategoryId, companyId }
+    );
+
+    return successResponse(res, {}, "Item category status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   createItemCategory,
   getItemCategoryList,
   getItemCategoryById,
   updateItemCategory,
   deleteItemCategory,
+  toggleItemCategoryStatus
 };

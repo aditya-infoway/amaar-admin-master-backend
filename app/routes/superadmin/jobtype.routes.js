@@ -20,6 +20,11 @@ module.exports = (app) => {
   routes.post("/create", validate(jobtypeValidation.createJobType), jobtype.createJobType);
   routes.get("/list", jobtype.getJobTypeList);
   routes.put("/update", validate(jobtypeValidation.updateJobType), jobtype.updateJobType);
+  routes.put(
+  "/toggle-status",
+  validate(jobtypeValidation.toggleJobTypeStatus),
+  jobtype.toggleJobTypeStatus
+);
   routes.delete("/delete", validate(jobtypeValidation.deleteJobType), jobtype.deleteJobType);
 
   app.use("/master/jobtype", routes);

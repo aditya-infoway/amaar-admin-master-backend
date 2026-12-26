@@ -33,4 +33,14 @@ const deleteUom = Joi.object().keys({
   }),
 });
 
-module.exports = { createUom, updateUom, deleteUom };
+const toggleUomStatus = Joi.object().keys({
+  uomId: Joi.number().required().messages({
+    "number.base": "Unit / UOM id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = { createUom, updateUom, deleteUom, toggleUomStatus };

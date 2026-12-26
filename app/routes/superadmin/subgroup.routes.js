@@ -21,6 +21,11 @@ module.exports = (app) => {
   routes.post("/create", validate(subgroupValidation.createSubGroup), subgroup.createSubGroup);
   routes.get("/list", subgroup.getSubGroupList);
   routes.put("/update", validate(subgroupValidation.updateSubGroup), subgroup.updateSubGroup);
+  routes.put(
+  "/toggle-status",
+  validate(subgroupValidation.toggleSubGroupStatus),
+  subgroup.toggleSubGroupStatus
+);
   routes.delete("/delete", validate(subgroupValidation.deleteSubGroup), subgroup.deleteSubGroup);
 
   app.use("/master/subgroup", routes);

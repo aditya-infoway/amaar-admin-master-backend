@@ -219,6 +219,7 @@ const getJobCardList = async (req, res) => {
 };
 
 // ---------------- GET BY ID ----------------
+// ---------------- GET BY ID ----------------
 const getJobCardById = async (req, res) => {
   try {
     const companyId = req.companyId;
@@ -238,21 +239,46 @@ const getJobCardById = async (req, res) => {
       raw: true,
     });
 
-    // form ke Combobox ids string me match karte hain
+    // 👇 Names resolve karein
+    const [jobTypeRows, serviceTypeRows, complaintRows, inspectionRows] = await Promise.all([
+      row.jobTypeId
+        ? selectWithJoins("jobtype", [], { jobTypeId: row.jobTypeId, companyId, delete: 0 }, ["jobTypeId", "jobTypeName"])
+        : [],
+      row.serviceTypeId
+        ? selectWithJoins("servicetype", [], { serviceTypeId: row.serviceTypeId, companyId, delete: 0 }, ["serviceTypeId", "serviceTypeName"])
+        : [],
+      comps.length
+        ? selectWithJoins("complaint", [], { complaintId: comps.map((c) => c.complaintId), companyId, delete: 0 }, ["complaintId", "complaintName"])
+        : [],
+      row.inspectionId
+        ? selectWithJoins("inspection", [], { inspectionId: row.inspectionId, companyId, delete: 0 }, ["inspectionId", "inspectionNo"])
+        : [],
+    ]);
+
+    const complaintMap = new Map(complaintRows.map((c) => [Number(c.complaintId), c.complaintName]));
+    const advisorName = ADVISORS[row.serviceAdvisorId] || "";
+
     return successResponse(
       res,
       {
         ...row,
         id: String(row.jobCardId),
         inspectionId: String(row.inspectionId),
+        inspectionNo: inspectionRows[0]?.inspectionNo || "",
         jobType: row.jobTypeId ? String(row.jobTypeId) : "",
+        jobTypeName: jobTypeRows[0]?.jobTypeName || "",
         serviceType: row.serviceTypeId ? String(row.serviceTypeId) : "",
+        serviceTypeName: serviceTypeRows[0]?.serviceTypeName || "",
         serviceAdvisor: row.serviceAdvisorId ? String(row.serviceAdvisorId) : "",
+        serviceAdvisorName: advisorName,
         technicalDiagnosis: fromJson(row.technicalDiagnosis),
         estimatedDeliveryDate: row.estimatedDeliveryDate || "",
         complaints: comps.length
-          ? comps.map((c) => ({ value: String(c.complaintId) }))
-          : [{ value: "" }],
+          ? comps.map((c) => ({
+              value: String(c.complaintId),
+              complaintName: complaintMap.get(Number(c.complaintId)) || "",
+            }))
+          : [{ value: "", complaintName: "" }],
       },
       "Job card fetched successfully",
     );

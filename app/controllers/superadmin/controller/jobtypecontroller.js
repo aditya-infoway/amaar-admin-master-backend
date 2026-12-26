@@ -152,9 +152,42 @@ const deleteJobType = async (req, res) => {
   }
 };
 
+// ---------------- TOGGLE STATUS ----------------
+const toggleJobTypeStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { jobTypeId, status } = req.body;
+
+    if (!jobTypeId || !status) {
+      return requiredmessage(res, "Job Type ID and status are required");
+    }
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const list = await getJobTypes(companyId);
+    if (!list.some((j) => String(j.jobTypeId) === String(jobTypeId))) {
+      return requiredmessage(res, "Job type not found");
+    }
+
+    await updateModelHelper(
+      "jobtype",
+      { status, updated: new Date() },
+      { jobTypeId, companyId }
+    );
+
+    return successResponse(res, {}, "Job type status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
+
 module.exports = {
   createJobType,
   getJobTypeList,
   updateJobType,
   deleteJobType,
+  toggleJobTypeStatus, // 👈 add
 };

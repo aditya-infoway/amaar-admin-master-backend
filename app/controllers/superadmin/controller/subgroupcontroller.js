@@ -12,7 +12,7 @@ const plain = (r) => (r && r.toJSON ? r.toJSON() : r);
 const getMainGroups = async (companyId) =>
   ((await selectWithJoins(
     "itemgroup", [], { companyId, delete: 0 },
-    ["itemGroupId", "groupName", "itemCategoryId"]
+    ["itemGroupId", "groupName", "itemCategoryId","status"]
   )) || []).map(plain);
 
 const getSubGroups = async (companyId) =>
@@ -60,17 +60,24 @@ const getParentOptions = async (req, res) => {
 
     const mains = await getMainGroups(companyId);
     const subs = await getSubGroups(companyId);
-    const mainMap = mains.reduce((a, g) => ((a[String(g.itemGroupId)] = g), a), {});
+
+    // 👇 sirf active groups aur sub groups
+    const activeMains = mains.filter(
+      (g) => String(g.status || "").toLowerCase() === "active"
+    );
+    const activeSubs = subs.filter(
+      (s) => String(s.status || "").toLowerCase() === "active"
+    );
 
     const data = [
-      ...mains.map((g) => ({
+      ...activeMains.map((g) => ({
         id: `G-${g.itemGroupId}`,
         label: g.groupName,
         groupId: g.itemGroupId,
         parentSubGroupId: null,
         itemCategoryId: g.itemCategoryId,
       })),
-      ...subs.map((s) => ({
+      ...activeSubs.map((s) => ({
         id: `S-${s.subGroupId}`,
         label: s.subGroupName,
         groupId: s.groupId,
@@ -251,11 +258,44 @@ const deleteSubGroup = async (req, res) => {
     return errorResponse(res, "Something Went Wrong", error);
   }
 };
+// ---------------- TOGGLE STATUS ----------------
+const toggleSubGroupStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId)
+      return requiredmessage(res, "Unauthorized. Please login again.");
 
+    const { subGroupId, status } = req.body;
+
+    if (!subGroupId || !status) {
+      return requiredmessage(res, "Sub Group ID and status are required");
+    }
+
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const subs = await getSubGroups(companyId);
+    const exists = subs.some((s) => String(s.subGroupId) === String(subGroupId));
+
+    if (!exists) return requiredmessage(res, "Sub group not found");
+
+    await updateModelHelper(
+      "subgroup",
+      { status, updated: new Date() },
+      { subGroupId, companyId }
+    );
+
+    return successResponse(res, {}, "Sub group status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getParentOptions,
   createSubGroup,
   getSubGroupList,
   updateSubGroup,
   deleteSubGroup,
+  toggleSubGroupStatus
 };

@@ -743,7 +743,42 @@ const getVendorHistory = async (req, res) => {
 };
 
 // ---------------- GET INDENT ITEMS FOR PO (Indent Details tab) ----------------
+const getIndentQuotes = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId)
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    const { indentId } = req.params;
 
+    const rfqs = await selectWithJoins("rfq", [], { indentId, companyId, delete: 0 }, ["rfqId"]);
+    if (!rfqs.length) return successResponse(res, [], "No quotations found");
+    const rfqId = rfqs.map((r) => r.rfqId);
+
+    const sups = await selectWithJoins(
+      "rfqsupplier", [], { rfqId, companyId, delete: 0 },
+      ["rfqSupplierId", "quoteStatus"],
+    );
+    const submitted = new Set(
+      sups.filter((s) => s.quoteStatus === "Submitted").map((s) => s.rfqSupplierId),
+    );
+
+    const rows = await selectWithJoins(
+      "rfqitem", [], { rfqId, companyId, delete: 0 },
+      ["rfqSupplierId", "itemId", "supplierId", "rate"],
+    );
+    const data = rows
+      .filter((r) => submitted.has(r.rfqSupplierId) && Number(r.rate) > 0)
+      .map((r) => ({
+        itemId: Number(r.itemId),
+        supplierId: Number(r.supplierId),
+        rate: Number(r.rate),
+      }));
+
+    return successResponse(res, data, "Quotations fetched successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
 module.exports = {
   getNextPoNumber,
   getItemSupplierInfo,
@@ -753,4 +788,5 @@ module.exports = {
   getIndentItemsForPO,
   getNextSerialNo,
   getVendorHistory,
+  getIndentQuotes
 };

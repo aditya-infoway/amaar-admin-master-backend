@@ -52,4 +52,20 @@ const deleteSubGroup = Joi.object().keys({
   }),
 });
 
-module.exports = { createSubGroup, updateSubGroup, deleteSubGroup };
+const toggleSubGroupStatus = Joi.object().keys({
+  subGroupId: Joi.number().required().messages({
+    "number.base": "Sub Group id is required",
+    "any.required": "Sub Group id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createSubGroup,
+  updateSubGroup,
+  deleteSubGroup,
+  toggleSubGroupStatus, // 👈 add
+};

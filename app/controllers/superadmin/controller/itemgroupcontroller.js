@@ -114,10 +114,16 @@ const getItemGroupList = async (req, res) => {
       console.log("syncDefaultItemGroups failed:", syncError?.message);
     }
 
+   const { status } = req.query;
+    const whereClause = { companyId, delete: 0 };
+    if (status === "active" || status === "inactive") {
+      whereClause.status = status;
+    }
+
     const list = await selectWithJoins(
       "itemgroup",
       [],
-      { companyId, delete: 0 },
+      whereClause, // 👈 pass whereClause
       ITEM_GROUP_FIELDS,
       [["itemGroupId", "DESC"]]
     );
@@ -303,10 +309,53 @@ const deleteItemGroup = async (req, res) => {
   }
 };
 
+// ---------------- TOGGLE STATUS ----------------
+const toggleItemGroupStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+
+    if (!companyId) {
+      return requiredmessage(res, "Unauthorized. Please login again.");
+    }
+
+    const { itemGroupId, status } = req.body;
+
+    if (!itemGroupId || !status) {
+      return requiredmessage(res, "Item Group ID and status are required");
+    }
+
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const existing = await selectWithJoins(
+      "itemgroup",
+      [],
+      { itemGroupId, companyId, delete: 0 },
+      ["itemGroupId"]
+    );
+
+    if (existing.length === 0) {
+      return requiredmessage(res, "Item group not found");
+    }
+
+    await updateModelHelper(
+      "itemgroup",
+      { status, updated: new Date() },
+      { itemGroupId, companyId }
+    );
+
+    return successResponse(res, {}, "Item group status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
+
 module.exports = {
   createItemGroup,
   getItemGroupList,
   getItemGroupById,
   updateItemGroup,
   deleteItemGroup,
+  toggleItemGroupStatus, // 👈 add
 };

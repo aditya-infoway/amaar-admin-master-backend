@@ -30,6 +30,12 @@ module.exports = (app) => {
     validate(itemcategoryValidation.updateItemCategory),
     itemcategory.updateItemCategory
   );
+
+  routes.put(
+  "/toggle-status",
+  validate(itemcategoryValidation.toggleItemCategoryStatus),
+  itemcategory.toggleItemCategoryStatus
+);
   routes.delete(
     "/delete",
     validate(itemcategoryValidation.deleteItemCategory),
