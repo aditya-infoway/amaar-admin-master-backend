@@ -18,6 +18,11 @@ module.exports = (app) => {
   routes.get("/list", labour.getLabourCodeList);
   routes.post("/create", validate(labourValidation.createLabourCode), labour.createLabourCode);
   routes.put("/update", validate(labourValidation.updateLabourCode), labour.updateLabourCode);
+  routes.put(
+  "/toggle-status",
+  validate(labourValidation.toggleLabourCodeStatus),
+  labour.toggleLabourCodeStatus
+);
   routes.delete("/delete", labour.deleteLabourCode);
 
   app.use("/master/labourcode", routes);

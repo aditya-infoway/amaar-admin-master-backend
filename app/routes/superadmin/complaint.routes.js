@@ -20,6 +20,11 @@ module.exports = (app) => {
   routes.post("/create", validate(complaintValidation.createComplaint), complaint.createComplaint);
   routes.get("/list", complaint.getComplaintList);
   routes.put("/update", validate(complaintValidation.updateComplaint), complaint.updateComplaint);
+  routes.put(
+    "/toggle-status",
+    validate(complaintValidation.toggleComplaintStatus),
+    complaint.toggleComplaintStatus
+  );
   routes.delete("/delete", validate(complaintValidation.deleteComplaint), complaint.deleteComplaint);
 
   app.use("/master/complaint", routes);

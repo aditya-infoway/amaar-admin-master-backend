@@ -212,10 +212,39 @@ const deleteLabourCode = async (req, res) => {
   }
 };
 
+// ---------------- TOGGLE STATUS ----------------
+const toggleLabourCodeStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { labourCodeId, status } = req.body;
+
+    if (!labourCodeId || !status) {
+      return requiredmessage(res, "Labour Code ID and status are required");
+    }
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const row = await LabourCode.findOne({
+      where: { labourCodeId, companyId, delete: 0 },
+    });
+    if (!row) return errorResponse(res, "Labour code not found.");
+
+    await row.update({ status, updated: new Date() });
+
+    return successResponse(res, {}, "Labour code status updated successfully");
+  } catch (error) {
+    return errorResponse(res, error.message || "Something Went Wrong", error);
+  }
+};
+
 module.exports = {
   getNextLabourNo,
   createLabourCode,
   getLabourCodeList,
   updateLabourCode,
   deleteLabourCode,
+  toggleLabourCodeStatus, 
 };

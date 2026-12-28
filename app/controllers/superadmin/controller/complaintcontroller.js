@@ -150,9 +150,42 @@ const deleteComplaint = async (req, res) => {
   }
 };
 
+// ---------------- TOGGLE STATUS ----------------
+const toggleComplaintStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { complaintId, status } = req.body;
+
+    if (!complaintId || !status) {
+      return requiredmessage(res, "Complaint ID and status are required");
+    }
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const list = await getComplaints(companyId);
+    if (!list.some((c) => String(c.complaintId) === String(complaintId))) {
+      return requiredmessage(res, "Complaint not found");
+    }
+
+    await updateModelHelper(
+      "complaint",
+      { status, updated: new Date() },
+      { complaintId, companyId }
+    );
+
+    return successResponse(res, {}, "Complaint status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
+
 module.exports = {
   createComplaint,
   getComplaintList,
   updateComplaint,
   deleteComplaint,
+  toggleComplaintStatus, // 👈 add
 };

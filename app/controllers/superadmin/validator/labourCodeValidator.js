@@ -48,4 +48,19 @@ const updateLabourCode = Joi.object().keys({
   }),
 });
 
-module.exports = { createLabourCode, updateLabourCode };
+const toggleLabourCodeStatus = Joi.object().keys({
+  labourCodeId: Joi.number().required().messages({
+    "any.required": "Labour code id is required",
+    "number.base": "Labour code id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createLabourCode,
+  updateLabourCode,
+  toggleLabourCodeStatus, // 👈 add
+};

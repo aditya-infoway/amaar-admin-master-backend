@@ -34,4 +34,19 @@ const deleteServiceType = Joi.object().keys({
   }),
 });
 
-module.exports = { createServiceType, updateServiceType, deleteServiceType };
+const toggleServiceTypeStatus = Joi.object().keys({
+  serviceTypeId: Joi.number().required().messages({
+    "number.base": "Service Type id is required",
+  }),
+  status: Joi.string().valid("active", "inactive").required().messages({
+    "any.only": "Status must be either active or inactive",
+    "string.empty": "Status is required",
+  }),
+});
+
+module.exports = {
+  createServiceType,
+  updateServiceType,
+  deleteServiceType,
+  toggleServiceTypeStatus, 
+};

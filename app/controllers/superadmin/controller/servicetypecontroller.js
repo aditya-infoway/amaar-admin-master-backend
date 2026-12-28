@@ -151,9 +151,42 @@ const deleteServiceType = async (req, res) => {
   }
 };
 
+// ---------------- TOGGLE STATUS ----------------
+const toggleServiceTypeStatus = async (req, res) => {
+  try {
+    const companyId = req.companyId;
+    if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
+
+    const { serviceTypeId, status } = req.body;
+
+    if (!serviceTypeId || !status) {
+      return requiredmessage(res, "Service Type ID and status are required");
+    }
+    if (!["active", "inactive"].includes(status)) {
+      return errorResponse(res, "Invalid status value");
+    }
+
+    const list = await getServiceTypes(companyId);
+    if (!list.some((s) => String(s.serviceTypeId) === String(serviceTypeId))) {
+      return requiredmessage(res, "Service type not found");
+    }
+
+    await updateModelHelper(
+      "servicetype",
+      { status, updated: new Date() },
+      { serviceTypeId, companyId }
+    );
+
+    return successResponse(res, {}, "Service type status updated successfully");
+  } catch (error) {
+    return errorResponse(res, "Something Went Wrong", error);
+  }
+};
+
 module.exports = {
   createServiceType,
   getServiceTypeList,
   updateServiceType,
   deleteServiceType,
+  toggleServiceTypeStatus,
 };

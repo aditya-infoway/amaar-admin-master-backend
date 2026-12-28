@@ -20,6 +20,11 @@ module.exports = (app) => {
   routes.post("/create", validate(servicetypeValidation.createServiceType), servicetype.createServiceType);
   routes.get("/list", servicetype.getServiceTypeList);
   routes.put("/update", validate(servicetypeValidation.updateServiceType), servicetype.updateServiceType);
+  routes.put(
+  "/toggle-status",
+  validate(servicetypeValidation.toggleServiceTypeStatus),
+  servicetype.toggleServiceTypeStatus
+);
   routes.delete("/delete", validate(servicetypeValidation.deleteServiceType), servicetype.deleteServiceType);
 
   app.use("/master/servicetype", routes);
