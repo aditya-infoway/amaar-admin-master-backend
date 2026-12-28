@@ -82,6 +82,7 @@ module.exports = sequelize => {
     aadharImage: { type: DataTypes.STRING(255), allowNull: true, field: "aadharImage" },
     panImage: { type: DataTypes.STRING(255), allowNull: true, field: "panImage" },
     gstImage: { type: DataTypes.STRING(255), allowNull: true, field: "gstImage" },
+    bankLogo: { type: DataTypes.STRING(255), allowNull: true, field: "bankLogo" },
     status: {
       type: DataTypes.STRING(20),
       allowNull: false,

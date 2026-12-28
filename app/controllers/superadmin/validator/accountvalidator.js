@@ -53,7 +53,13 @@ const requiredUnlessQuick = (msg, build = (s) => s) =>
       "string.base": msg,
     }),
   });
-
+// sirf Bank Account group (id 1) par required
+const requiredForBank = (msg, build = (s) => s) =>
+  Joi.when("groupId", {
+    is: Joi.number().valid(1).required(),
+    then: requiredUnlessQuick(msg, build),
+    otherwise: build(Joi.string().trim()).allow("", null),
+  });
 const baseSchema = {
   // Sales Register ke Create Account drawer se true aata hai
   quickCreate: Joi.boolean().default(false),
@@ -106,11 +112,14 @@ mobileNo: mobileRule,
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
     .allow("", null)
     .messages({ "string.pattern.base": "Anniversary must be in YYYY-MM-DD format" }),
-
-  bankAccountNo: Joi.string().trim().allow("", null),
-  bankName: Joi.string().trim().allow("", null),
-  ifscCode: ifscRule,
-  branchName: Joi.string().trim().allow("", null),
+  bankAccountNo: requiredForBank("Bank Account No. is required"),
+  bankName: requiredForBank("Bank Name is required"),
+  ifscCode: requiredForBank("IFSC Code is required", (s) =>
+    s.uppercase()
+      .pattern(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+      .messages({ "string.pattern.base": "Please enter a valid IFSC code" })
+  ),
+  branchName: requiredForBank("Branch is required"),
 
   gstNo: gstRule,
   panCard: panRule,

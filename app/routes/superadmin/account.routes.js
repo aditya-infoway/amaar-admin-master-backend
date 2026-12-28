@@ -17,20 +17,18 @@ const validate = (schema) => (req, res, next) => {
   next();
 };
 
+const accountFiles = accountUpload.fields([
+  { name: "aadharImage", maxCount: 1 },
+  { name: "panImage", maxCount: 1 },
+  { name: "gstImage", maxCount: 1 },
+  { name: "bankLogo", maxCount: 1 },
+]);
+
 module.exports = (app) => {
   routes.use(superAdminAuth);
 
-  // Create Account — multer PEHLE chalega taaki multipart body parse ho jaaye, phir validate() ko req.body milega
-  routes.post(
-    "/create",
-    accountUpload.fields([
-      { name: "aadharImage", maxCount: 1 },
-      { name: "panImage", maxCount: 1 },
-      { name: "gstImage", maxCount: 1 },
-    ]),
-    validate(accountValidation.createAccount),
-    account.createAccount,
-  );
+  // multer pehle, taaki validate() ko req.body mile
+  routes.post("/create", accountFiles, validate(accountValidation.createAccount), account.createAccount);
   routes.post("/bulk-import", account.bulkImportAccount);
   routes.get("/list", account.getAccountList);
   routes.get("/cash/list", account.getCashAccountList);
@@ -40,19 +38,7 @@ module.exports = (app) => {
   routes.get("/opposite/list", account.getOppAccountList);
   routes.get("/sundry-creditor/list", account.getSundryCreditorAccountList);
   routes.get("/:id", account.getAccountById);
-
-  // Update Account
-  routes.put(
-    "/update",
-    accountUpload.fields([
-      { name: "aadharImage", maxCount: 1 },
-      { name: "panImage", maxCount: 1 },
-      { name: "gstImage", maxCount: 1 },
-    ]),
-    validate(accountValidation.updateAccount),
-    account.updateAccount,
-  );
-
+  routes.put("/update", accountFiles, validate(accountValidation.updateAccount), account.updateAccount);
   routes.delete("/delete", validate(accountValidation.deleteAccount), account.deleteAccount);
 
   app.use("/master/account", routes);

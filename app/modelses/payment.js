@@ -34,7 +34,10 @@ module.exports = sequelize => {
     chequeNo: { type: DataTypes.STRING(30), allowNull: true, field: "chequeNo" },
     chequeDate: { type: DataTypes.DATEONLY, allowNull: true, field: "chequeDate" },
     chequeClearDate: { type: DataTypes.DATEONLY, allowNull: true, field: "chequeClearDate" },
-
+neftNo: { type: DataTypes.STRING(50), allowNull: true, field: "neftNo" },
+neftDate: { type: DataTypes.DATEONLY, allowNull: true, field: "neftDate" },
+rtgsNo: { type: DataTypes.STRING(50), allowNull: true, field: "rtgsNo" },
+rtgsDate: { type: DataTypes.DATEONLY, allowNull: true, field: "rtgsDate" },
     purchaseId: {
       type: DataTypes.INTEGER,
       allowNull: true,

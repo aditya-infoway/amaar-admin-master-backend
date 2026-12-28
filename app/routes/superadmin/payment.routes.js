@@ -4,6 +4,7 @@ const paymentValidation = require("../../controllers/superadmin/validator/paymen
 const { superAdminAuth } = require("../../helper/superAdminAuth.js");
 const { printCashReceipt } = require("../../controllers/superadmin/controller/cashreceiptprintcontroller.js");
 const { printBankReceipt } = require("../../controllers/superadmin/controller/bankreceiptprintcontroller.js");
+const bankPdf = require("../../controllers/superadmin/controller/bankpdfcontroller.js");
 const { createUploader } = require("../../middleware/upload.js");
 const { cleanupProof } = require("../../helper/paymentProof.js");
 var routes = require("express").Router();
@@ -34,6 +35,7 @@ module.exports = (app) => {
   routes.post("/cash/create", proofUpload, validate(paymentValidation.createCashPayment), payment.createCashPayment);
   routes.get("/bank/list", payment.getBankPaymentList);
   routes.post("/bank/create", proofUpload, validate(paymentValidation.createBankPayment), payment.createBankPayment);
+  routes.get("/bank/pdf/:id", bankPdf.getBankPdfs); // NEFT / RTGS: cheque + form PDF
 
   // Books
   routes.get("/cash-book", payment.getCashBook);

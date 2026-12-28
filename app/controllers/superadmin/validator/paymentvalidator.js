@@ -61,6 +61,38 @@ const createBankPayment = Joi.object().keys({
     otherwise: Joi.string().trim().allow("", null),
   }),
   chequeClearDate: Joi.string().trim().allow("", null),
+  neftNo: Joi.string().trim().max(50).when("transactionMode", {
+  is: "NEFT",
+  then: Joi.required(),
+  otherwise: Joi.allow("", null),
+}).messages({
+  "any.required": "NEFT number is required",
+  "string.empty": "NEFT number is required",
+}),
+neftDate: Joi.string().trim().when("transactionMode", {
+  is: "NEFT",
+  then: Joi.required(),
+  otherwise: Joi.allow("", null),
+}).messages({
+  "any.required": "NEFT date is required",
+  "string.empty": "NEFT date is required",
+}),
+rtgsNo: Joi.string().trim().max(50).when("transactionMode", {
+  is: "RTGS",
+  then: Joi.required(),
+  otherwise: Joi.allow("", null),
+}).messages({
+  "any.required": "RTGS number is required",
+  "string.empty": "RTGS number is required",
+}),
+rtgsDate: Joi.string().trim().when("transactionMode", {
+  is: "RTGS",
+  then: Joi.required(),
+  otherwise: Joi.allow("", null),
+}).messages({
+  "any.required": "RTGS date is required",
+  "string.empty": "RTGS date is required",
+}),
   narration: Joi.string().trim().allow("", null),
   financialYearId: Joi.number().required().messages({
     "any.required": "Financial year is required",

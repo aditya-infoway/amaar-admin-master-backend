@@ -154,7 +154,12 @@ const createAccount = async (req, res) => {
     const gstImage = req.files?.gstImage?.[0]
       ? `/uploads/account-kyc/${req.files.gstImage[0].filename}`
       : "";
-
+    const bankLogo = req.files?.bankLogo?.[0]
+      ? `/uploads/account-kyc/${req.files.bankLogo[0].filename}`
+      : "";
+   if (Number(groupId) === 1 && !bankLogo && String(req.body.quickCreate) !== "true") {
+  return errorResponse(res, "Bank Logo is required");
+}
     const payload = {
       companyId,
       accountName: accountName.trim(),
@@ -191,7 +196,7 @@ const createAccount = async (req, res) => {
       gstNo: gstNo || "",
       panCard: panCard || "",
       aadharCardNo: aadharCardNo || "",
-      aadharImage, panImage, gstImage,
+      aadharImage, panImage, gstImage, bankLogo,
       status: status || "active",
       delete: 0,
     };
@@ -224,7 +229,7 @@ const getAccountList = async (req, res) => {
   try {
     const companyId = req.companyId;
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
-  try {
+    try {
       await syncDefaultGstAccounts(companyId);
     } catch (syncError) {
       console.error("syncDefaultGstAccounts failed:", syncError.message);
@@ -313,7 +318,7 @@ const updateAccount = async (req, res) => {
       "account",
       [],
       { id: accountId, companyId, delete: 0 },
-      ["id", "accountName", "groupId", "openingBalance", "drOrCr", "currentBalance", "currentDrOrCr"]
+      ["id", "accountName", "groupId", "openingBalance", "drOrCr", "currentBalance", "currentDrOrCr", "bankLogo"]
     );
 
     if (existing.length === 0) return requiredmessage(res, "Account not found");
@@ -325,7 +330,9 @@ const updateAccount = async (req, res) => {
       delete rest.groupId;
       delete rest.subGroupId;
     }
-
+  if (!isDefaultAcc && Number(req.body.groupId) === 1 && !req.files?.bankLogo?.[0] && !existing[0].bankLogo) {
+  return errorResponse(res, "Bank Logo is required");
+}
     if (!isDefaultAcc) {
       const mobileExists = await selectWithJoins(
         "account",
@@ -396,7 +403,14 @@ const updateAccount = async (req, res) => {
         });
       }
     }
+    if (req.files?.bankLogo?.[0]) {
+      updatePayload.bankLogo = `/uploads/account-kyc/${req.files.bankLogo[0].filename}`;
+    }
 
+    if (updatePayload.printName !== undefined) {
+      updatePayload.printName =
+        updatePayload.printName.trim() || updatePayload.accountName || existing[0].accountName;
+    }
     await updateModelHelper("account", updatePayload, { id: accountId, companyId });
 
     return successResponse(res, {}, "Account updated successfully");
@@ -672,7 +686,7 @@ const bulkImportAccount = async (req, res) => {
         suggestion,
       });
 
-    const REQUIRED = [
+       const REQUIRED = [
       ["accountName", "Account Name"],
       ["groupName", "Group"],
       ["drOrCr", "Dr/Cr"],
@@ -687,6 +701,13 @@ const bulkImportAccount = async (req, res) => {
       ["mobileNo", "Mobile"],
     ];
 
+    // sirf Bank Account group ke liye required
+    const BANK_REQUIRED = [
+      ["bankAccountNo", "Bank Account No"],
+      ["bankName", "Bank Name"],
+      ["ifscCode", "IFSC Code"],
+      ["branchName", "Branch"],
+    ];
     const FORMATS = [
       ["pincode", "Pincode", /^[0-9]{6}$/, "Pincode must be 6 digits."],
       ["mobileNo", "Mobile", /^[6-9][0-9]{9}$/, "Enter a valid 10-digit mobile number."],
@@ -706,9 +727,12 @@ const bulkImportAccount = async (req, res) => {
     const prepared = [];
 
     for (const r of rows) {
-      let bad = false;
+         let bad = false;
 
-      for (const [key, label] of REQUIRED) {
+      const isBank = Number(groupMap.get(norm(r.groupName))) === 1;
+      const required = isBank ? [...REQUIRED, ...BANK_REQUIRED] : REQUIRED;
+
+      for (const [key, label] of required) {
         if (!clean(r[key])) {
           pushErr(r, label, `${label} is required`, `Fill the ${label} column.`);
           bad = true;

@@ -142,7 +142,7 @@ const createBankPayment = async (req, res) => {
     const {
       bankAccountId, voucherNo, date, oppAccountId, amount, transactionMode,
       chequeNo, chequeDate, chequeClearDate, narration, financialYearId,
-      createdBy, createdType, purchaseId,
+      createdBy, createdType, purchaseId, neftNo, neftDate, rtgsNo, rtgsDate,
     } = req.body;
 
     if (!companyId) return requiredmessage(res, "Unauthorized. Please login again.");
@@ -208,6 +208,10 @@ const createBankPayment = async (req, res) => {
       chequeNo: modeUpper === "CHEQUE" ? chequeNo : null,
       chequeDate: modeUpper === "CHEQUE" ? chequeDate : null,
       chequeClearDate: modeUpper === "CHEQUE" ? (chequeClearDate || null) : null,
+      neftNo: modeUpper === "NEFT" ? neftNo : null,
+      neftDate: modeUpper === "NEFT" ? neftDate : null,
+      rtgsNo: modeUpper === "RTGS" ? rtgsNo : null,
+      rtgsDate: modeUpper === "RTGS" ? rtgsDate : null,
       purchaseId: purchaseIdToSave,
       paymentProof: getProofPath(req),
       createdBy: createdBy != null ? Number(createdBy) : companyId,
@@ -292,7 +296,7 @@ const getBankPaymentList = async (req, res) => {
       "payment", [], where,
       [
         "paymentId", "voucherNo", "date", "selfAccountId", "accountId",
-        "amount", "paymentMode", "paymentCollectedByModules", "narration", "paymentProof", "createdBy", "createdType",
+        "amount", "paymentMode", "paymentCollectedByModules", "narration", "paymentProof", "neftNo", "neftDate", "rtgsNo", "rtgsDate","createdBy", "createdType",
       ]
     );
 
@@ -316,6 +320,10 @@ const getBankPaymentList = async (req, res) => {
       transactionMode: (r.paymentMode || "").toLowerCase(),
       narration: r.narration || "",
       paymentProof: r.paymentProof || "",
+      neftNo: r.neftNo || "",
+neftDate: r.neftDate || "",
+rtgsNo: r.rtgsNo || "",
+rtgsDate: r.rtgsDate || "",
       createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
       createdType: r.createdType || "",
     }));
@@ -568,7 +576,7 @@ const getCashBook = async (req, res) => {
           receipt: receiptAmt ? receiptAmt.toFixed(2) : "",
           payment: paymentAmt ? paymentAmt.toFixed(2) : "",
           narration: r.narration || "",
-             paymentProof: r.paymentProof || "", 
+          paymentProof: r.paymentProof || "",
           createdType: r.createdType || "",
           createdBy: getCreatedByName(createdByMap, r.createdType, r.createdBy),
         };
@@ -623,7 +631,7 @@ const getBankBook = async (req, res) => {
       "paymentId", "voucherNo", "date", "voucherType", "paymentCollectedByModules",
       "selfAccountId", "accountId", "selfDrOrCr", "accountDrOrCr", "amount", "narration",
       "paymentMode", "chequeNo", "chequeDate", "chequeClearDate",
-      "createdBy", "createdType","paymentProof",
+      "createdBy", "createdType", "paymentProof", "neftNo", "neftDate", "rtgsNo", "rtgsDate",
     ];
 
     // ---- Bank Payment/Receipt rows ----
@@ -657,6 +665,10 @@ const getBankBook = async (req, res) => {
         chequeNo: "",
         chequeDate: "",
         chequeClearDate: "",
+        neftNo: r.neftNo || "",
+        neftDate: r.neftDate || "",
+        rtgsNo: r.rtgsNo || "",
+        rtgsDate: r.rtgsDate || "",
         paymentProof: r.paymentProof,
         createdBy: r.createdBy,
         createdType: r.createdType,

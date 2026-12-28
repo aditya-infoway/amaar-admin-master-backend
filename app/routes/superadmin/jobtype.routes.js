@@ -11,7 +11,7 @@ const validate = (schema) => (req, res, next) => {
     const message = error.details.map((i) => i.message).join(",");
     return errorResponse(res, message);
   }
-  next();
+  next();  
 };
 
 module.exports = (app) => {
