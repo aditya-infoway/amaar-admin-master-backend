@@ -300,7 +300,40 @@ const getAccountById = async (req, res) => {
 
     const acc = rows[0].toJSON ? rows[0].toJSON() : rows[0];
     const isDefault = isProtectedGstAccount(acc);
-    return successResponse(res, { ...acc, mobileNo: isDefault ? "-" : acc.mobileNo, isDefault }, "Account fetched successfully");
+
+    // 👇 groupName resolve — companyId condition hata di
+    let groupName = "";
+    if (acc.groupId) {
+      const groupRows = await selectWithJoins(
+        "group",
+        [],
+        { id: acc.groupId, delete: 0 },
+        ["id", "groupName"]
+      );
+      if (groupRows[0]) {
+        groupName = groupRows[0].groupName;
+      } else {
+        // sub group (account-group) me dhoondo — yahan bhi companyId condition check karein
+        const agRows = await selectWithJoins(
+          "accountgroup",
+          [],
+          { groupId: acc.groupId, companyId, delete: 0 },
+          ["groupId", "subGroupName", "groupName"]
+        );
+        groupName = agRows[0]?.subGroupName || agRows[0]?.groupName || "";
+      }
+    }
+
+    return successResponse(
+      res,
+      {
+        ...acc,
+        groupName,
+        mobileNo: isDefault ? "-" : acc.mobileNo,
+        isDefault,
+      },
+      "Account fetched successfully"
+    );
   } catch (error) {
     return errorResponse(res, "Something Went Wrong", error);
   }
